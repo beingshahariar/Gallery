@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
                 if(trash||privateMode)ViewerAction(Icons.Default.Restore,"Restore",onRestore,Modifier.weight(1f),enabled=visible&&displayCount>0)
                 if(onSmart!=null)ViewerAction(Icons.Default.DriveFileMove,"Move",onSmart,Modifier.weight(1f),enabled=visible&&displayCount>0)
                 Surface(color=MaterialTheme.colorScheme.errorContainer,shape=MaterialTheme.shapes.large,modifier=Modifier.weight(1f)){
-                    ViewerAction(Icons.Default.DeleteOutline,if(trash||privateMode)"Delete" else "Trash",onDelete,enabled=visible&&displayCount>0,destructive=true)
+                    ViewerAction(Icons.Default.DeleteOutline,if(trash)"Delete" else "Trash",onDelete,enabled=visible&&displayCount>0,destructive=true)
                 }
                 ViewerAction(Icons.Default.Close,"Cancel",onCancel,Modifier.weight(1f),enabled=visible)
             }

@@ -55,7 +55,10 @@ import kotlinx.coroutines.launch
     vault:EncryptedVault,media:List<MediaItem>,onNotice:(String)->Unit,onExport:()->Unit,
     onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onDefaultLayout:()->Unit
 ){
-    var ids by remember(refresh){mutableStateOf(vault.ids())}
+    var inTrash by remember{mutableStateOf(false)}
+    var activeIds by remember(refresh){mutableStateOf(vault.ids())}
+    var trashIds by remember(refresh){mutableStateOf(vault.trashIds())}
+    val ids=if(inTrash)trashIds else activeIds
     var privateFavorites by remember{mutableStateOf(vault.favoriteIds())}
     var favoritesOnly by remember{mutableStateOf(false)}
     val context=LocalContext.current
@@ -63,7 +66,7 @@ import kotlinx.coroutines.launch
     var dated by remember{mutableStateOf<List<VaultDatedItem>>(emptyList())}
     var loadingDates by remember{mutableStateOf(true)}
     LaunchedEffect(ids){loadingDates=true;dated=vault.datedItems(ids);loadingDates=false}
-    val sections=remember(dated,ids,favoritesOnly,privateFavorites){val current=ids.toHashSet();dated.filter{it.id in current&&(!favoritesOnly||it.id in privateFavorites)}.groupBy{Instant.ofEpochSecond(it.date).atZone(ZoneId.systemDefault()).toLocalDate()}.toList()}
+    val sections=remember(dated,ids,favoritesOnly,privateFavorites,inTrash){val current=ids.toHashSet();dated.filter{it.id in current&&(inTrash||!favoritesOnly||it.id in privateFavorites)}.groupBy{Instant.ofEpochSecond(it.date).atZone(ZoneId.systemDefault()).toLocalDate()}.toList()}
     var choosing by remember{mutableStateOf(false)}
     var chosen by remember{mutableStateOf<Set<String>>(emptySet())}
     var selecting by remember{mutableStateOf(false)}
@@ -77,9 +80,13 @@ import kotlinx.coroutines.launch
     val scope=rememberCoroutineScope()
     val disabled=busy||transferBusy
     BackHandler(enabled=selecting&&!choosing&&viewing.isBlank()&&action.isBlank()){if(!disabled){selecting=false;selectedIds=emptySet()}}
+    fun switchTrash(value:Boolean){
+        if(!disabled){inTrash=value;selecting=false;selectedIds=emptySet();viewing="";action="";target="";failure=""}
+    }
+    BackHandler(enabled=inTrash&&!selecting&&!choosing&&viewing.isBlank()&&action.isBlank()){switchTrash(false)}
     fun toggleSelected(id:String){selecting=true;selectedIds=if(id in selectedIds)selectedIds-id else selectedIds+id}
     fun report(e:Exception){failure=e.localizedMessage?:"Could not open private media. Unlock again.";onNotice(failure)}
-    fun operate(returnMedia:Boolean){
+    fun operate(operation:String){
         val batch=if(selecting&&target.isBlank())selectedIds.intersect(ids.toSet()).toList() else listOf(target).filter{it.isNotBlank()}
         action="";busy=true
         scope.launch{
@@ -88,16 +95,19 @@ import kotlinx.coroutines.launch
             try{
                 for(id in batch){
                     try{
-                        if(returnMedia){
-                            if(vault.returnToGallery(id))succeeded++ else lastError="Public copy saved; private copy retained"
-                            onExport()
-                        }else{vault.delete(id);succeeded++}
+                        when(operation){
+                            "return"->{if(vault.returnToGallery(id))succeeded++ else lastError="Public copy saved; private copy retained";onExport()}
+                            "trash"->{vault.moveToTrash(id);succeeded++}
+                            "restore"->{vault.restoreFromTrash(id);succeeded++}
+                            "delete"->{vault.deleteFromTrash(id);succeeded++}
+                        }
                     }catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.localizedMessage?:"Operation failed"}
                 }
-                viewing="";ids=vault.ids();privateFavorites=privateFavorites.intersect(ids.toSet());vault.saveFavoriteIds(privateFavorites)
-                selectedIds=selectedIds.intersect(ids.toSet());selecting=selectedIds.isNotEmpty()
+                viewing="";activeIds=vault.ids();trashIds=vault.trashIds()
+                privateFavorites=privateFavorites.intersect((activeIds+trashIds).toSet());vault.saveFavoriteIds(privateFavorites)
+                selectedIds=selectedIds.intersect((if(inTrash)trashIds else activeIds).toSet());selecting=selectedIds.isNotEmpty()
                 failure=lastError
-                onNotice((if(returnMedia)"Restored " else "Deleted ")+succeeded+" / "+batch.size+" private items"+if(lastError.isNotBlank())" · "+lastError else "")
+                onNotice((when(operation){"return"->"Returned ";"trash"->"Moved to private Trash: ";"restore"->"Restored ";else->"Deleted "})+succeeded+" / "+batch.size+" private items"+if(lastError.isNotBlank())" · "+lastError else "")
             }finally{busy=false}
         }
     }
@@ -120,14 +130,21 @@ import kotlinx.coroutines.launch
     Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().padding(horizontal=8.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button({chosen=emptySet();choosing=true},enabled=!disabled&&!selecting,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
-            LayoutPicker(layout,onLayout,onDefaultLayout)
-            IconToggleButton(favoritesOnly,{favoritesOnly=it},enabled=!disabled&&!selecting){Icon(if(favoritesOnly)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Private favorites")}
-            IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
+            if(inTrash){
+                IconButton({switchTrash(false)},enabled=!disabled&&!selecting){Icon(Icons.Default.ArrowBack,"Back to Private Vault")}
+                Text("Private Trash",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+            }else{
+                Button({chosen=emptySet();choosing=true},enabled=!disabled&&!selecting,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
+                LayoutPicker(layout,onLayout,onDefaultLayout)
+                IconToggleButton(favoritesOnly,{favoritesOnly=it},enabled=!disabled&&!selecting){Icon(if(favoritesOnly)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Private favorites")}
+                IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
+            }
         }
+        if(!inTrash)OutlinedButton({switchTrash(true)},enabled=!disabled&&!selecting,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text("Trash · "+trashIds.size+" items")}
+        else Text("Encrypted · Restore or delete manually",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=8.dp,bottom=8.dp))
         if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
         if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private media yet")}
+        if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text(if(inTrash)"Private Trash is empty" else "No private media yet")}
         else if(loadingDates&&sections.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
         else if(sections.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private favorites")}
         else LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(top=6.dp,bottom=6.dp+selectionPadding)){
@@ -135,13 +152,13 @@ import kotlinx.coroutines.launch
                 item(key="day:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=10.dp,bottom=4.dp))}
                 itemsIndexed(entries,key={_,entry->entry.id}){index,entry->
                     val id=entry.id
-                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,selected=id in selectedIds,selectionMode=selecting,onLong={toggleSelected(id)},onView={if(selecting)toggleSelected(id)else{viewing=id;failure=""}},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
+                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,selected=id in selectedIds,selectionMode=selecting,onLong={toggleSelected(id)},onView={if(selecting)toggleSelected(id)else{viewing=id;failure=""}},onReturn={target=id;action=if(inTrash)"restore" else "return"},onDelete={target=id;action=if(inTrash)"delete" else "trash"},inTrash=inTrash)
                 }
             }
         }
     }
     Box(Modifier.align(Alignment.BottomCenter)){
-        SelectionActionBar(visible=selecting,count=selectedIds.size,trash=false,privateMode=true,onAll={if(!disabled)selectedIds=sections.flatMap{it.second}.map{it.id}.toSet()},onRestore={if(!disabled){target="";action="return"}},onDelete={if(!disabled){target="";action="delete"}},onCancel={if(!disabled){selecting=false;selectedIds=emptySet()}})
+        SelectionActionBar(visible=selecting,count=selectedIds.size,trash=inTrash,privateMode=true,onAll={if(!disabled)selectedIds=sections.flatMap{it.second}.map{it.id}.toSet()},onRestore={if(!disabled){target="";action=if(inTrash)"restore" else "return"}},onDelete={if(!disabled){target="";action=if(inTrash)"delete" else "trash"}},onCancel={if(!disabled){selecting=false;selectedIds=emptySet()}})
     }
     }
     if(choosing){
@@ -177,7 +194,7 @@ import kotlinx.coroutines.launch
     }
     if(viewing.isNotBlank()){
         val id=viewing
-        VaultFullViewer(vault,id,enabled=!disabled,onClose={if(!disabled)viewing=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"},onUnlock={viewing="";onReauthenticate()},favorite=id in privateFavorites,onFavorite={toggleFavorite(id)},onShare={target=id;action="share"},onEdit={target=id;action="edit"})
+        VaultFullViewer(vault,id,enabled=!disabled,onClose={if(!disabled)viewing=""},onReturn={target=id;action=if(inTrash)"restore" else "return"},onDelete={target=id;action=if(inTrash)"delete" else "trash"},inTrash=inTrash,onUnlock={viewing="";onReauthenticate()},favorite=id in privateFavorites,onFavorite={toggleFavorite(id)},onShare={target=id;action="share"},onEdit={target=id;action="edit"})
     }
     if(action.isNotBlank()){
         val returning=action=="return"
@@ -185,12 +202,18 @@ import kotlinx.coroutines.launch
         if(external){
             val edit=action=="edit"
             MediaActionSheet(action=MediaSheetAction.Restore,count=1,onDismiss={action=""},onConfirm={exportForExternal(edit)},titleOverride=if(edit)"Edit public copy?" else "Share public copy?",primaryOverride=if(edit)"Create copy & edit" else "Create copy & share",descriptionOverride="A public copy will be created outside Private Vault. The encrypted original stays in Vault.")
-        }else MediaActionSheet(action=if(returning)MediaSheetAction.Restore else MediaSheetAction.Delete,count=if(selecting&&target.isBlank())selectedIds.size else 1,onDismiss={action=""},onConfirm={operate(returning)},titleOverride=if(returning)"Return to Gallery?" else "Delete private media?",primaryOverride=if(returning)"Return to Gallery" else "Delete permanently",descriptionOverride=if(returning)"This file will be visible in Gallery again and removed from Private Vault after its public copy is verified." else "This private file will be permanently deleted. This cannot be undone.")
+        }else {
+            val operation=action
+            MediaActionSheet(action=when(operation){"trash"->MediaSheetAction.Trash;"delete"->MediaSheetAction.Delete;else->MediaSheetAction.Restore},count=if(selecting&&target.isBlank())selectedIds.size else 1,onDismiss={action=""},onConfirm={operate(operation)},
+                titleOverride=when(operation){"return"->"Return to Gallery?";"trash"->"Move to private Trash?";"restore"->"Restore to Private Vault?";else->"Delete permanently?"},
+                primaryOverride=when(operation){"return"->"Return to Gallery";"trash"->"Move to Trash";"restore"->"Restore to Vault";else->"Delete permanently"},
+                descriptionOverride=when(operation){"return"->"A verified public copy is created before the encrypted original is removed.";"trash"->"Media stays encrypted in private Trash. Restore or permanently delete it manually.";"restore"->"Media returns to Private Vault and remains encrypted. Nothing becomes public.";else->"Permanently delete the selected private Trash items? This cannot be undone."})
+        }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun VaultTile(vault:EncryptedVault,id:String,layout:GalleryLayout,modifier:Modifier=Modifier,enabled:Boolean,selected:Boolean=false,selectionMode:Boolean=false,onLong:()->Unit={},onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
+@Composable private fun VaultTile(vault:EncryptedVault,id:String,layout:GalleryLayout,modifier:Modifier=Modifier,enabled:Boolean,selected:Boolean=false,selectionMode:Boolean=false,onLong:()->Unit={},onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit,inTrash:Boolean=false){
     var thumb by remember(id){mutableStateOf<Bitmap?>(null)}
     var title by remember(id){mutableStateOf("Private media")}
     var video by remember(id){mutableStateOf(false)}
@@ -214,8 +237,8 @@ import kotlinx.coroutines.launch
         Box{
             IconButton({menu=true},enabled=enabled){Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(30.dp)){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Private media actions")}}}
             DropdownMenu(menu,{menu=false}){
-                DropdownMenuItem(text={Text("Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
-                DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
+                DropdownMenuItem(text={Text(if(inTrash)"Restore to Vault" else "Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
+                DropdownMenuItem(text={Text(if(inTrash)"Delete permanently" else "Move to Trash")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
             }
         }
     }
@@ -237,7 +260,7 @@ import kotlinx.coroutines.launch
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun VaultFullViewer(vault:EncryptedVault,id:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,onUnlock:()->Unit,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit){
+@Composable private fun VaultFullViewer(vault:EncryptedVault,id:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,onUnlock:()->Unit,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit,inTrash:Boolean=false){
     var title by remember(id){mutableStateOf("Private media")}
     var bitmap by remember(id){mutableStateOf<Bitmap?>(null)}
     var source by remember(id){mutableStateOf<MediaDataSource?>(null)}
@@ -267,12 +290,12 @@ import kotlinx.coroutines.launch
             else if(image!=null)Image(image.asImageBitmap(),title,Modifier.fillMaxSize().pointerInput(id){detectTapGestures(onTap={chrome=!chrome},onDoubleTap={zoom=if(zoom>1.1f)1f else 2.5f})}.transformable(transform).graphicsLayer{scaleX=zoomAnimated*(.92f+.08f*progress.value);scaleY=scaleX},contentScale=ContentScale.Fit)
             else if(failure.isNotBlank())Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(24.dp)){Text(failure,color=Color.White);TextButton(onUnlock){Text("Unlock again")}}
             else CircularProgressIndicator()
-            VaultViewerChrome(visible=(chrome||failure.isNotBlank())&&!closing,title=title,enabled=enabled&&!closing,onClose={close()},onReturn=onReturn,onDelete=onDelete,modifier=Modifier.fillMaxSize(),favorite=favorite,onFavorite=onFavorite,onShare=onShare,onEdit=onEdit,isVideo=isVideo,ready=image!=null||activeSource!=null)
+            VaultViewerChrome(visible=(chrome||failure.isNotBlank())&&!closing,title=title,enabled=enabled&&!closing,onClose={close()},onReturn=onReturn,onDelete=onDelete,modifier=Modifier.fillMaxSize(),favorite=favorite,onFavorite=onFavorite,onShare=onShare,onEdit=onEdit,isVideo=isVideo,ready=image!=null||activeSource!=null,inTrash=inTrash)
         }
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit,isVideo:Boolean,ready:Boolean){
+@Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit,isVideo:Boolean,ready:Boolean,inTrash:Boolean){
     Box(modifier){
         AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){-it}){
             GalleryTopBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}})
@@ -280,11 +303,13 @@ import kotlinx.coroutines.launch
         AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){it}){
             Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(8.dp)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+                    if(!inTrash){
                     ViewerAction(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",onFavorite,Modifier.weight(1f),enabled=enabled&&ready,active=favorite)
                     ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),enabled=enabled&&ready)
                     if(!isVideo)ViewerAction(Icons.Default.Edit,"Edit",onEdit,Modifier.weight(1f),enabled=enabled&&ready)
-                    ViewerAction(Icons.Default.Restore,"Restore",onReturn,Modifier.weight(1f),enabled=enabled&&ready)
-                    ViewerAction(Icons.Default.DeleteOutline,"Trash",onDelete,Modifier.weight(1f),enabled=enabled,destructive=true)
+                    }
+                    ViewerAction(Icons.Default.Restore,if(inTrash)"Restore" else "Return",onReturn,Modifier.weight(1f),enabled=enabled&&(ready||inTrash))
+                    ViewerAction(Icons.Default.DeleteOutline,if(inTrash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=enabled,destructive=true)
                 }
             }
         }

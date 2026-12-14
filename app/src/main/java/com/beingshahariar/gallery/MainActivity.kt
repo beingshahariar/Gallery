@@ -327,6 +327,8 @@ class MainActivity : FragmentActivity() {
         var assign by remember { mutableStateOf("") }
         var assignSet by remember { mutableStateOf<Set<String>>(emptySet()) }
         var confirm by remember { mutableStateOf("") }
+        var singleMediaTarget by remember { mutableStateOf<MediaItem?>(null) }
+        var singleMediaAction by remember { mutableStateOf("") }
         var collectionTarget by remember { mutableStateOf<CollectionTile?>(null) }
         var collectionAction by remember { mutableStateOf("trash") }
         var collectionName by remember { mutableStateOf("") }
@@ -533,7 +535,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.17 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.18 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -637,7 +639,7 @@ class MainActivity : FragmentActivity() {
                                             trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
                                         }
                                     }
-                                    MediaGrid(pageVisible,false,if(page==route)selected else emptySet(),Modifier.weight(1f),onClick={item->if(page==route){if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,pageVisible)}},onLong={item->if(page==route){selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key}},favorites=favorites,trash=page=="Trash",layout=pageLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->if(page==route)toggleFavorite(item) },selectionMode=selecting&&page==route,selectionPadding=if(page==route)selectionPadding else 0.dp)
+                                    MediaGrid(pageVisible,false,if(page==route)selected else emptySet(),Modifier.weight(1f),onClick={item->if(page==route){if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,pageVisible)}},onLong={item->if(page==route){selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key}},favorites=favorites,trash=page=="Trash",layout=pageLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->if(page==route)toggleFavorite(item) },selectionMode=selecting&&page==route,selectionPadding=if(page==route)selectionPadding else 0.dp,onMediaAction={item,action->if(page==route&&mediaOperation.isEmpty()){singleMediaTarget=item;singleMediaAction=action}})
                                 }
                             }
                         }
@@ -723,6 +725,15 @@ class MainActivity : FragmentActivity() {
             }
             }
             if(viewer.isNotEmpty())return@GalleryExpressiveTheme
+            singleMediaTarget?.let{item->
+                val action=singleMediaAction
+                val dismiss={singleMediaTarget=null;singleMediaAction=""}
+                if(action=="move")CollectionMoveSheet(listOf(item),media,onDismiss=dismiss,onMove={dest->dismiss();moveFolderMedia(listOf(item),dest)})
+                else{
+                    val sheet=when(action){"restore"->MediaSheetAction.Restore;"delete"->MediaSheetAction.Delete;else->MediaSheetAction.Trash}
+                    MediaActionSheet(action=sheet,count=1,onDismiss=dismiss,onConfirm={dismiss();changeMedia(listOf(item),action,successMessage=when(action){"restore"->"Restored from Trash";"delete"->"Permanently deleted";else->"Moved to Trash"})})
+                }
+            }
             collectionTarget?.let{tile->
                 val name=tile.title
                 val batch=when{
@@ -830,7 +841,7 @@ class MainActivity : FragmentActivity() {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->val interaction=remember{MutableInteractionSource()};Card(onClick={click(i)},modifier=Modifier.weight(1f).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
 }
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis(),onFavorite:((MediaItem)->Unit)?=null,selectionMode:Boolean=false,selectionPadding:Dp=0.dp){
+@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis(),onFavorite:((MediaItem)->Unit)?=null,selectionMode:Boolean=false,selectionPadding:Dp=0.dp,onMediaAction:((MediaItem,String)->Unit)?=null){
     val gridState=rememberLazyGridState()
     val sections=remember(media,dateSections){if(dateSections)media.groupBy{dayOf(it)}.entries.sortedWith(compareByDescending<Map.Entry<LocalDate?,List<MediaItem>>>{it.key!=null}.thenByDescending{it.key}).map{it.key to it.value} else listOf(null to media)}
     if(media.isEmpty()){Box(modifier.fillMaxWidth().heightIn(min=100.dp),contentAlignment=Alignment.Center){Text("No media")};return}
@@ -855,6 +866,7 @@ class MainActivity : FragmentActivity() {
                             if(onFavorite!=null&&!trash)FavoriteThumbnailButton(visible=!selectionMode,checked=item.key in favorites,onToggle={onFavorite(item)},modifier=Modifier.align(Alignment.BottomEnd))
                             else AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.BottomEnd).padding(6.dp))
                             SelectionBadge(selectedNow,trash,Modifier.fillMaxSize())
+                            if(!selectionMode&&onMediaAction!=null)MediaItemOverflow(trash,Modifier.align(Alignment.TopEnd)){action->onMediaAction(item,action)}
                         }
                     }
                     if(layout==GalleryLayout.List){
@@ -866,6 +878,26 @@ class MainActivity : FragmentActivity() {
                         if(trash||layout==GalleryLayout.Cards||item.key in deadlines)Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){metadata()}
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable private fun MediaItemOverflow(trash:Boolean,modifier:Modifier=Modifier,onAction:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Box(modifier){
+        IconButton({expanded=true},modifier=Modifier.size(40.dp)){
+            Surface(color=Color.Black.copy(alpha=.58f),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(28.dp)){
+                Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Media options",tint=Color.White,modifier=Modifier.size(20.dp))}
+            }
+        }
+        DropdownMenu(expanded,{expanded=false}){
+            if(trash){
+                DropdownMenuItem(text={Text("Restore")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={expanded=false;onAction("restore")})
+                DropdownMenuItem(text={Text("Delete permanently")},leadingIcon={Icon(Icons.Default.DeleteForever,null)},onClick={expanded=false;onAction("delete")})
+            }else{
+                DropdownMenuItem(text={Text("Move to another folder")},leadingIcon={Icon(Icons.Default.DriveFileMove,null)},onClick={expanded=false;onAction("move")})
+                DropdownMenuItem(text={Text("Move to Trash")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={expanded=false;onAction("trash")})
             }
         }
     }

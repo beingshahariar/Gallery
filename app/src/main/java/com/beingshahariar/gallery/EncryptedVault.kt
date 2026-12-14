@@ -52,6 +52,7 @@ private data class VaultMetadata(val name:String,val mime:String,val date:Long=0
 internal data class VaultDatedItem(val id:String,val date:Long)
 class EncryptedVault(private val context:Context){
     private val folder=File(context.noBackupFilesDir,"vault").apply{mkdirs()}
+    private val trashStore=VaultTrashStore(folder)
     private val maxImageBytes=64L*1024*1024
     // Read existing imports up to the former limit; limit only new imports.
     private val maxBytes=4L*1024*1024*1024
@@ -63,7 +64,7 @@ class EncryptedVault(private val context:Context){
         val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
         val alias="gallery_vault_v1"
         (ks.getKey(alias,null) as? SecretKey)?.let{return it}
-        check(ids().isEmpty()){ "Vault key unavailable. Existing encrypted files have not been modified." }
+        check(ids().isEmpty()&&trashStore.trashIds().isEmpty()){ "Vault key unavailable. Existing encrypted files have not been modified." }
         val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
         generator.init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -75,8 +76,12 @@ class EncryptedVault(private val context:Context){
             .build())
         return generator.generateKey()
     }
-    fun ids()=folder.listFiles()?.filter{it.extension=="enc"&&runCatching{UUID.fromString(it.nameWithoutExtension)}.isSuccess}?.sortedByDescending{it.lastModified()}?.map{it.nameWithoutExtension}.orEmpty()
-    private fun file(id:String):File{require(runCatching{UUID.fromString(id)}.isSuccess);return File(folder,id+".enc")}
+    fun ids()=trashStore.activeIds()
+    fun trashIds()=trashStore.trashIds()
+    private fun file(id:String)=trashStore.readableFile(id)
+    suspend fun moveToTrash(id:String)=withContext(Dispatchers.IO){trashStore.moveToTrash(id)}
+    suspend fun restoreFromTrash(id:String)=withContext(Dispatchers.IO){trashStore.restore(id)}
+    suspend fun deleteFromTrash(id:String)=withContext(Dispatchers.IO){trashStore.deleteTrashed(id)}
     private fun aad(id:String,index:Long)=ByteBuffer.allocate(24).putLong(UUID.fromString(id).mostSignificantBits).putLong(UUID.fromString(id).leastSignificantBits).putLong(index).array()
     private fun writeBlock(out:DataOutputStream,key:SecretKey,id:String,index:Long,plain:ByteArray,length:Int){
         val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key);updateAAD(aad(id,index))}
@@ -181,7 +186,7 @@ class EncryptedVault(private val context:Context){
             val verified=decode(temp,id,sink)
             check(verified.name==name&&verified.mime==mime&&verified.date==item.date.coerceAtLeast(0L)&&MessageDigest.isEqual(originalDigest.digest(),verifiedDigest.digest())){"Encrypted media verification failed; original is kept"}
             currentCoroutineContext().ensureActive()
-            check(temp.renameTo(file(id))){"Could not commit encrypted image"}
+            check(!trashStore.activeFile(id).exists()&&!trashStore.trashFile(id).exists()&&temp.renameTo(trashStore.activeFile(id))){"Could not commit encrypted image"}
             id
         }finally{header.fill(0);temp.delete()}
     }
@@ -320,7 +325,8 @@ class EncryptedVault(private val context:Context){
         }
     }
     suspend fun export(id:String):android.net.Uri=withContext(Dispatchers.IO){
-        val source=file(id)
+        val source=trashStore.activeFile(id)
+        check(source.isFile){"Restore this item to Private Vault before exporting"}
         val meta=DataInputStream(BufferedInputStream(FileInputStream(source))).use{input->
             if(input.readInt()==magic){
                 val bytes=readBlock(input,key(),id,0);try{metadata(bytes)}finally{bytes.fill(0)}
@@ -353,8 +359,8 @@ class EncryptedVault(private val context:Context){
     /** Publish a verified public copy first, then remove the encrypted original. */
     suspend fun returnToGallery(id:String):Boolean {
         export(id)
-        return withContext(Dispatchers.IO+NonCancellable){file(id).delete()}
+        return withContext(Dispatchers.IO+NonCancellable){trashStore.activeFile(id).delete()}
     }
-    suspend fun delete(id:String)=withContext(Dispatchers.IO){require(file(id).delete()){"Unable to delete private media"}}
+
 }
 
