@@ -1,0 +1,9 @@
+# Gallery Material 3 Expressive
+
+Gallery v1.0.3 adopts official Compose Material 3 Expressive (material3 1.5.0) at its root. Photos, Albums, SnapKit, Settings, viewer, editor, Vault, lock, selection, dialogs, bottom sheets and layout pickers inherit the same color, shape, type and motion system. Dynamic color follows the wallpaper on Android 12+ when enabled. Light, dark, system and AMOLED settings remain available. Native biometric prompts and MediaStore confirmations remain system-owned.
+
+Shared expressive spring motion drives press feedback; directional navigation and zoom keep existing custom transitions. Preserve native touch target minimums and font scaling. No additional AI or video dependency.
+
+Acceptance: build, lint and unit tests must pass. On-device checks still needed for TalkBack, large font, reduced animation scale, contrast, edge-to-edge, large media, encrypted playback and gestures. No claim of full accessibility certification or identical Pixel system UI.
+
+Official reference: https://developer.android.com/reference/kotlin/androidx/compose/material3/MaterialExpressiveTheme.composable

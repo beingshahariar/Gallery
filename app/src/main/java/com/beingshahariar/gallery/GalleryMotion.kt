@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,7 +35,7 @@ internal fun Modifier.galleryPress(
     val pressed by source.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = tween(if (pressed && enabled) GalleryMotion.Press else GalleryMotion.Release, easing=GalleryMotion.Ease),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>(),
         label = "pressScale"
     )
     return graphicsLayer { scaleX=scale.value; scaleY=scale.value }

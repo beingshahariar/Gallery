@@ -255,7 +255,7 @@ class MainActivity : FragmentActivity() {
         val dark = theme == "Dark" || theme == "AMOLED" || (theme == "System" && isSystemInDarkTheme())
         var colors = if (Build.VERSION.SDK_INT >= 31 && dynamic) {
             if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-        } else if (dark) darkColorScheme() else lightColorScheme()
+        } else if (dark) darkColorScheme() else expressiveLightColorScheme()
         if (theme == "AMOLED") colors = colors.copy(background=Color.Black,surface=Color.Black)
         fun saveTags(value: Map<String,Set<String>>) { tags=value;repo.writeMap("tags",value) }
         fun saveSmart(value: Map<String,Set<String>>) { smart=value;repo.writeMap("smartCollections",value) }
@@ -378,7 +378,7 @@ class MainActivity : FragmentActivity() {
         val visible=remember(route,media,trash,favorites,temporary,tags,smart,albums,ocr,filter,query){visibleFor(route)}
         LaunchedEffect(locked){if(locked&&closingViewer){viewer=emptyList();closingViewer=false}}
         BackHandler(enabled=true) { if(locked) moveTaskToBack(true) else back() }
-        MaterialTheme(colorScheme=colors) {
+        GalleryExpressiveTheme(colors) {
             if(locked) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
@@ -388,15 +388,15 @@ class MainActivity : FragmentActivity() {
                         if(authMessage.isNotBlank()) Text(authMessage,Modifier.padding(16.dp))
                     }
                 }
-                return@MaterialTheme
+                return@GalleryExpressiveTheme
             }
             if(editItem != null) {
                 PhotoEditor(editItem!!, onBack={editItem=null}, onSaved={editItem=null;generation++;notice="Edited copy saved"})
-                return@MaterialTheme
+                return@GalleryExpressiveTheme
             }
             Box(Modifier.fillMaxSize()) {
             Scaffold(modifier=Modifier,topBar={
-                TopAppBar(title={Text(if(screen.isBlank())tab else screen.substringAfter(':'))},
+                TopAppBar(title={Text(if(screen.isBlank())tab else screen.substringAfter(':'),style=MaterialTheme.typography.headlineSmall)},
                     navigationIcon={if(screen.isNotBlank())IconButton({back()}){Icon(Icons.Default.ArrowBack,"Back")}},
                     actions={
                         if(route=="Screenshot Tags") IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
@@ -407,7 +407,7 @@ class MainActivity : FragmentActivity() {
                     })
             },bottomBar={
                 AnimatedVisibility(visible=screen.isBlank(),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it/2},exit=fadeOut(tween(140))+slideOutVertically(tween(220)){it/2}){
-                    NavigationBar {
+                    NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer,tonalElevation=0.dp) {
                         tabs.forEachIndexed { i,t ->
                             val interaction=remember{MutableInteractionSource()}
                             NavigationBarItem(selected=tab==t,onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.86f))},label={Text(t)},interactionSource=interaction)
@@ -439,7 +439,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.galleryClickable{open("Home Screen")})
                                     ListItem(headlineContent={Text("Media permission")},modifier=Modifier.galleryClickable{askMedia()})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.3 · Testing build",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.3 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
                                     if(vaultUnlocked) VaultScreen(vault,media,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
@@ -513,7 +513,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                     },modifier=Modifier.fillMaxWidth().padding(vertical=12.dp)){
                                         if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Default.AutoAwesome,null)
-                                        Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization")
+                                        Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization",style=MaterialTheme.typography.labelLarge)
                                     }
                                     CollectionSection("Smart Collections",smartLayout,{smartLayout=it;repo.prefs.edit().putString("smartLayout",it.name).apply()},smartTiles){open(it.route)}
                                     if(unsortedCount>0)ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(unsortedCount.toString()+" screenshots")},leadingContent={Icon(Icons.Default.FolderOpen,null)},modifier=Modifier.galleryClickable{open("Unsorted")})
@@ -620,7 +620,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
             }
-            if(viewer.isNotEmpty())return@MaterialTheme
+            if(viewer.isNotEmpty())return@GalleryExpressiveTheme
             if(smartAssign)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
             if(create.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
             if(assign.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
@@ -670,12 +670,12 @@ class MainActivity : FragmentActivity() {
 }
 @Composable private fun Banner(name:String,count:Int,click:()->Unit){
     val interaction=remember{MutableInteractionSource()}
-    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction){
+    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.extraLarge,colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer,contentColor=MaterialTheme.colorScheme.onSecondaryContainer)){
         Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null,Modifier.size(40.dp));Spacer(Modifier.width(18.dp));Column{Text(name,style=MaterialTheme.typography.headlineSmall);Text(count.toString()+" items")}}
     }
 }
 @Composable private fun Shortcuts(names:List<String>,icons:List<ImageVector>,click:(Int)->Unit){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->val interaction=remember{MutableInteractionSource()};Card(onClick={click(i)},modifier=Modifier.weight(1f).galleryPress(interaction),interactionSource=interaction){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->val interaction=remember{MutableInteractionSource()};Card(onClick={click(i)},modifier=Modifier.weight(1f).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
 }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis()){

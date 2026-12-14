@@ -23,10 +23,10 @@ jobs:
             SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -n1)"
           fi
           test -x "$SDKMANAGER"
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.2"' app/build.gradle.kts
+          grep -Fq 'versionName = "1.0.3"' app/build.gradle.kts
           grep -Fq 'versionCode = 4' app/build.gradle.kts
           if gh release view v1.0.3 >/dev/null 2>&1; then
             echo 'v1.0.3 already exists; preserving its assets.'
@@ -82,6 +82,7 @@ jobs:
           - Smart Organization reuses unchanged confident results, retries unclassified screenshots and retains manual corrections.
           - Files-inspired bottom confirmation sheets for Trash, Restore and permanent deletion, animated media removal/restore, and a full-width outlined Unlock button.
           - Large videos use native streaming playback; encrypted Vault video storage supports up to 4 GiB with authenticated block streaming.
+          - Official Material 3 Expressive theme with expressive motion, dynamic wallpaper colors, shared rounded shapes and typography, tonal navigation and collection surfaces, accessible controls across all Gallery screens.
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. Vault limits: images 64 MB, videos 4 GiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.

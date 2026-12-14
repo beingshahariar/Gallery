@@ -45,7 +45,7 @@ internal enum class MediaSheetAction { Trash, Restore, Delete }
     }
     val icon=when(action){MediaSheetAction.Trash->Icons.Default.DeleteOutline;MediaSheetAction.Restore->Icons.Default.Restore;MediaSheetAction.Delete->Icons.Default.DeleteForever}
     fun finish(callback:()->Unit){if(!submitting){submitting=true;scope.launch{state.hide();callback()}}}
-    ModalBottomSheet(onDismissRequest={if(!submitting)onDismiss()},sheetState=state,dragHandle={BottomSheetDefaults.DragHandle()}){
+    ModalBottomSheet(onDismissRequest={if(!submitting)onDismiss()},sheetState=state,shape=MaterialTheme.shapes.extraLarge,containerColor=MaterialTheme.colorScheme.surfaceContainerLow,dragHandle={BottomSheetDefaults.DragHandle()}){
         Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).padding(bottom=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){
             Surface(shape=MaterialTheme.shapes.extraLarge,color=if(action==MediaSheetAction.Delete)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,modifier=Modifier.size(84.dp).graphicsLayer{
                 scaleX=.8f+.2f*progress.value;scaleY=scaleX;rotationZ=-12f*(1f-progress.value);translationY=12.dp.toPx()*(1f-progress.value)

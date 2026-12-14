@@ -48,7 +48,7 @@ internal fun durationLabel(ms:Long):String{
 private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Icons.Default.ViewList;GalleryLayout.Grid->Icons.Default.GridView;GalleryLayout.Cards->Icons.Default.ViewAgenda;GalleryLayout.Compact->Icons.Default.Apps}
 @Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onOpen:(CollectionTile)->Unit){
     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
-        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
         LayoutPicker(layout,onLayout)
     }
     if(layout==GalleryLayout.List){
@@ -63,7 +63,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
             group.forEach{tile->key(tile.key){
                 val interaction=remember{MutableInteractionSource()}
-                Card(onClick={onOpen(tile)},modifier=Modifier.weight(1f).padding(vertical=4.dp).galleryPress(interaction),interactionSource=interaction){
+                Card(onClick={onOpen(tile)},modifier=Modifier.weight(1f).padding(vertical=4.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)){
                     Box(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.4f else 1f),contentAlignment=Alignment.Center){
                         if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Icon(Icons.Default.Folder,null,Modifier.size(32.dp))
                     }
