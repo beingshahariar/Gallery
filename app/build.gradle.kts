@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "com.beingshahariar.gallery"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.beingshahariar.gallery"
         minSdk = 30
