@@ -31,8 +31,8 @@ internal fun dateTitle(day:LocalDate?):String{
 }
 internal fun durationLabel(ms:Long):String{
     if(ms<=0)return "Expired"
-    val seconds=(ms+999)/1000
-    return when{seconds<60->"$seconds sec left";seconds<3600->((seconds+59)/60).toString()+" min left";seconds<86400->((seconds+3599)/3600).toString()+" hr left";else->((seconds+86399)/86400).toString()+" days left"}
+    val seconds=ms/1000+if(ms%1000L!=0L)1 else 0
+    return when{seconds<60->"$seconds sec left";seconds<3600->((seconds+59)/60).toString()+" min left";seconds<86400->((seconds+3599)/3600).toString()+" hr left";seconds<31536000->((seconds+86399)/86400).toString()+" days left";else->(seconds/31536000).toString()+" yr "+((seconds%31536000)/86400).toString()+" d left"}
 }
 @Composable internal fun LayoutPicker(layout:GalleryLayout,onChange:(GalleryLayout)->Unit){
     var expanded by remember{mutableStateOf(false)}
@@ -103,7 +103,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 }
 @Composable internal fun PhotosSummary(media:List<MediaItem>){
     val counts=remember(media){listOf(media.count{!it.video&&!it.screenshot},media.count{it.video},media.count{it.screenshot})}
-    Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
         Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null);Spacer(Modifier.width(10.dp));Text("All Media",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f));Text(media.size.toString()+" items",style=MaterialTheme.typography.labelLarge)}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){

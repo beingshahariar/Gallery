@@ -148,7 +148,7 @@ import kotlinx.coroutines.launch
         val state=rememberModalBottomSheetState(skipPartiallyExpanded=true)
         var submitting by remember{mutableStateOf(false)}
         fun finish(move:Boolean){if(!submitting&&chosen.isNotEmpty()){submitting=true;val batch=media.filter{it.key in chosen};scope.launch{state.hide();choosing=false;onImport(batch,move)}}}
-        ModalBottomSheet(onDismissRequest={if(!submitting)choosing=false},sheetState=state,shape=MaterialTheme.shapes.extraLarge){
+        ModalBottomSheet(onDismissRequest={if(!submitting)choosing=false},sheetState=state,shape=MaterialTheme.shapes.extraLarge,containerColor=MaterialTheme.colorScheme.surfaceContainerHigh){
             Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Add photos & videos",style=MaterialTheme.typography.headlineSmall)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -275,7 +275,7 @@ import kotlinx.coroutines.launch
 @Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit,isVideo:Boolean,ready:Boolean){
     Box(modifier){
         AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){-it}){
-            TopAppBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}},windowInsets=WindowInsets(0,0,0,0))
+            GalleryTopBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}})
         }
         AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){it}){
             Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(8.dp)){

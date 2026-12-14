@@ -337,7 +337,7 @@ class MainActivity : FragmentActivity() {
         var colors = if (Build.VERSION.SDK_INT >= 31 && dynamic) {
             if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
         } else if (dark) darkColorScheme() else expressiveLightColorScheme()
-        if (theme == "AMOLED") colors = colors.copy(background=Color.Black,surface=Color.Black)
+        colors=galleryTonalColors(colors,dark,theme=="AMOLED")
         fun saveTags(value: Map<String,Set<String>>) { tags=value;repo.writeMap("tags",value) }
         fun saveSmart(value: Map<String,Set<String>>) { smart=value;repo.writeMap("smartCollections",value) }
         fun saveAlbums(value: Map<String,Set<String>>) { albums=value;repo.writeMap("albums",value) }
@@ -473,8 +473,8 @@ class MainActivity : FragmentActivity() {
                 return@GalleryExpressiveTheme
             }
             Box(Modifier.fillMaxSize()) {
-            Scaffold(modifier=Modifier,topBar={
-                TopAppBar(title={Text(if(screen.isBlank())tab else if(screen.startsWith("Folder:"))media.firstOrNull{it.folderKey==screen.substringAfter(':')}?.folder?:"Folder" else screen.substringAfter(':'),style=MaterialTheme.typography.headlineSmall)},
+            Scaffold(modifier=Modifier,containerColor=MaterialTheme.colorScheme.background,topBar={
+                GalleryTopBar(modifier=Modifier.statusBarsPadding(),title={Text(if(screen.isBlank())tab else if(screen.startsWith("Folder:"))media.firstOrNull{it.folderKey==screen.substringAfter(':')}?.folder?:"Folder" else screen.substringAfter(':'),style=MaterialTheme.typography.headlineSmall)},
                     navigationIcon={if(screen.isNotBlank())IconButton({back()}){Icon(Icons.Default.ArrowBack,"Back")}},
                     actions={
                         if(route=="Screenshot Tags") IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
@@ -515,7 +515,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(sharedLayout.title+" · applies across Gallery")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.10 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.11 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -663,7 +663,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){-it}){
-                        TopAppBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},windowInsets=WindowInsets(0,0,0,0),colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface.copy(alpha=.94f)))
+                        GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))})
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
                         Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
@@ -695,8 +695,8 @@ class MainActivity : FragmentActivity() {
                 }
 
                 tempTarget?.let{target->
-                    val choices=listOf("30 seconds" to 30000L,"1 minute" to 60000L,"5 minutes" to 300000L,"30 minutes" to 1800000L,"1 hour" to 3600000L,"6 hours" to 21600000L,"1 day" to 86400000L,"3 days" to 259200000L,"7 days" to 604800000L)
-                    TemporaryActionSheet(choices=choices,selected=tempDuration,onSelect={tempDuration=it},remaining=deadlines[target.key]?.let{durationLabel(it-clock)},marked=target.key in temporary,onDismiss={tempTarget=null},onConfirm={temporary=temporary+target.key;deadlines=deadlines+(target.key to (System.currentTimeMillis()+tempDuration));saveTemporary();tempTarget=null;notice="Temporary timer set"},onRemove={temporary=temporary-target.key;deadlines=deadlines-target.key;saveTemporary();tempTarget=null;notice="Temporary mark removed"})
+                    val choices=TemporaryDuration.presets
+                    TemporaryActionSheet(choices=choices,selected=tempDuration,onSelect={tempDuration=it},remaining=deadlines[target.key]?.let{durationLabel(it-clock)},marked=target.key in temporary,onDismiss={tempTarget=null},onConfirm={duration->val deadline=TemporaryDuration.deadline(duration,System.currentTimeMillis());if(deadline!=null){temporary=temporary+target.key;deadlines=deadlines+(target.key to deadline);saveTemporary();tempTarget=null;notice="Temporary timer set"}else notice="Invalid duration"},onRemove={temporary=temporary-target.key;deadlines=deadlines-target.key;saveTemporary();tempTarget=null;notice="Temporary mark removed"})
                 }
             }
             }
@@ -799,7 +799,7 @@ class MainActivity : FragmentActivity() {
 }
 @Composable private fun Banner(name:String,count:Int,click:()->Unit){
     val interaction=remember{MutableInteractionSource()}
-    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.extraLarge,colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer,contentColor=MaterialTheme.colorScheme.onSecondaryContainer)){
+    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.extraLarge,colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,contentColor=MaterialTheme.colorScheme.onSurface)){
         Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null,Modifier.size(40.dp));Spacer(Modifier.width(18.dp));Column{Text(name,style=MaterialTheme.typography.headlineSmall);Text(count.toString()+" items")}}
     }
 }

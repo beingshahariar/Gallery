@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
     val scope=rememberCoroutineScope()
     var closing by remember{mutableStateOf(false)}
     fun finish(action:()->Unit){if(!closing){closing=true;scope.launch{state.hide();action()}}}
-    ModalBottomSheet(onDismissRequest={if(!closing)onDismiss()},sheetState=state,shape=MaterialTheme.shapes.extraLarge){
+    ModalBottomSheet(onDismissRequest={if(!closing)onDismiss()},sheetState=state,shape=MaterialTheme.shapes.extraLarge,containerColor=MaterialTheme.colorScheme.surfaceContainerHigh){
         Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text(title,style=MaterialTheme.typography.headlineSmall)
             content{action->finish(action)}
