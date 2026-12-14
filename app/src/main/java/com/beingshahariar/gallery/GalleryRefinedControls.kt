@@ -27,23 +27,23 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable internal fun SelectionActionBar(visible:Boolean,count:Int,trash:Boolean,onAll:()->Unit,onRestore:()->Unit,onDelete:()->Unit,onCancel:()->Unit,onSmart:(()->Unit)?=null){
+@Composable internal fun SelectionActionBar(visible:Boolean,count:Int,trash:Boolean,onAll:()->Unit,onRestore:()->Unit,onDelete:()->Unit,onCancel:()->Unit,onSmart:(()->Unit)?=null,privateMode:Boolean=false){
     var last by remember{mutableIntStateOf(count)}
     SideEffect{if(visible)last=count}
     val displayCount=if(visible)count else last
-    AnimatedVisibility(visible,enter=fadeIn(tween(240))+expandVertically(tween(300,easing=GalleryMotion.Ease),expandFrom=Alignment.Bottom),exit=fadeOut(tween(190))+shrinkVertically(tween(280,easing=GalleryMotion.Ease),shrinkTowards=Alignment.Bottom)){
-        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
-            Column(Modifier.padding(horizontal=12.dp,vertical=4.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Text(displayCount.toString()+" selected",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                    if(onSmart!=null)IconButton(onSmart,enabled=visible&&displayCount>0){Icon(Icons.Default.DriveFileMove,"Move to Smart Collection")}
-                    IconButton(onCancel,enabled=visible){Icon(Icons.Default.Close,"Cancel selection")}
+    AnimatedVisibility(visible,enter=slideInVertically(tween(340,easing=GalleryMotion.Ease),initialOffsetY={it})+fadeIn(tween(220)),exit=slideOutVertically(tween(260,easing=GalleryMotion.Ease),targetOffsetY={it})+fadeOut(tween(180))){
+        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){
+            Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(42.dp)){
+                    Box(contentAlignment=Alignment.Center){AnimatedContent(displayCount,transitionSpec={ (scaleIn(tween(180))+fadeIn()) togetherWith (scaleOut(tween(120))+fadeOut()) },label="selectionCount"){Text(it.toString(),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onPrimaryContainer)}}
                 }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-                    FilledTonalButton(onAll,enabled=visible,modifier=Modifier.weight(1f)){Text("All")}
-                    if(trash)FilledTonalButton(onRestore,enabled=displayCount>0&&visible,modifier=Modifier.weight(1f)){Text("Restore")}
-                    Button(onDelete,enabled=displayCount>0&&visible,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text(if(trash)"Delete" else "Trash")}
+                ViewerAction(Icons.Default.SelectAll,"Select All",onAll,Modifier.weight(1f),enabled=visible)
+                if(trash||privateMode)ViewerAction(Icons.Default.Restore,"Restore",onRestore,Modifier.weight(1f),enabled=visible&&displayCount>0)
+                if(onSmart!=null)ViewerAction(Icons.Default.DriveFileMove,"Move",onSmart,Modifier.weight(1f),enabled=visible&&displayCount>0)
+                Surface(color=MaterialTheme.colorScheme.errorContainer,shape=MaterialTheme.shapes.large,modifier=Modifier.weight(1f)){
+                    ViewerAction(Icons.Default.DeleteOutline,if(trash||privateMode)"Delete" else "Trash",onDelete,enabled=visible&&displayCount>0,destructive=true)
                 }
+                ViewerAction(Icons.Default.Close,"Cancel",onCancel,Modifier.weight(1f),enabled=visible)
             }
         }
     }
@@ -93,7 +93,7 @@ import kotlinx.coroutines.launch
 /** Independent thumbnail favorite toggle; does not open the media viewer. */
 @Composable internal fun FavoriteThumbnailButton(visible:Boolean,checked:Boolean,onToggle:()->Unit,modifier:Modifier=Modifier){
     AnimatedVisibility(visible,modifier,enter=fadeIn(tween(180)),exit=fadeOut(tween(180))){
-        IconToggleButton(checked=checked,onCheckedChange={onToggle()},modifier=Modifier.size(48.dp)){
+        IconToggleButton(checked=checked,onCheckedChange={onToggle()},enabled=visible,modifier=Modifier.size(48.dp)){
             Surface(color=if(checked)MaterialTheme.colorScheme.primaryContainer else Color.Black.copy(alpha=.52f),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(32.dp)){
                 Box(contentAlignment=Alignment.Center){
                     Icon(if(checked)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(checked)"Remove from Favorites" else "Add to Favorites",tint=if(checked)MaterialTheme.colorScheme.onPrimaryContainer else Color.White,modifier=Modifier.size(19.dp))

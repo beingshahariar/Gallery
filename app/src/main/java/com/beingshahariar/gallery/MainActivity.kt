@@ -52,6 +52,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.graphics.ImageDecoder
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -243,6 +244,32 @@ class MainActivity : FragmentActivity() {
             resultMessage = "Unable to change media: " + e.localizedMessage
         }
     }
+    private fun moveFolderMedia(items:List<MediaItem>,destination:MediaItem){
+        if(mediaOperation.isNotEmpty()||items.isEmpty())return
+        val batch=items.distinctBy{it.key}.filter{it.folderKey!=destination.folderKey}
+        if(batch.isEmpty())return
+        if(batch.any{it.uri.pathSegments.firstOrNull()!=destination.uri.pathSegments.firstOrNull()}){
+            resultMessage="Move supports folders on the same storage volume only";return
+        }
+        try{
+            val request=MediaStore.createWriteRequest(contentResolver,batch.map{it.uri})
+            mediaOperation="Waiting for folder move permission…"
+            pendingSuccessMessage="Moving media…"
+            pendingCancelMessage="Move cancelled; files unchanged"
+            pendingSuccess={
+                lifecycleScope.launch {
+                    mediaOperation="Moving "+batch.size+" items…"
+                    val moved=withContext(Dispatchers.IO){
+                        batch.count{item->runCatching{contentResolver.update(item.uri,android.content.ContentValues().apply{put(MediaStore.MediaColumns.RELATIVE_PATH,destination.folderPath.trimEnd('/')+"/")},null,null)>0}.getOrDefault(false)}
+                    }
+                    mediaOperation=""
+                    resultMessage="Moved "+moved+" / "+batch.size+" items"+if(moved<batch.size)"; Android rejected some moves" else ""
+                    generation++
+                }
+            }
+            mediaAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        }catch(e:Exception){pendingSuccess=null;mediaOperation="";resultMessage="Could not request move: "+e.localizedMessage}
+    }
     private val tabs = GalleryRules.tabs
     private val tabIcons = listOf(Icons.Default.PhotoLibrary, Icons.Default.Folder, Icons.Default.DocumentScanner, Icons.Default.Settings)
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -292,6 +319,9 @@ class MainActivity : FragmentActivity() {
         var assignSet by remember { mutableStateOf<Set<String>>(emptySet()) }
         var confirm by remember { mutableStateOf("") }
         var collectionTarget by remember { mutableStateOf<CollectionTile?>(null) }
+        var collectionAction by remember { mutableStateOf("trash") }
+        var collectionName by remember { mutableStateOf("") }
+        var coverChoices by remember { mutableStateOf(repo.readMap("collectionCovers")) }
         var busy by remember { mutableStateOf(false) }
         var scanStatus by remember { mutableStateOf("") }
         var vaultTransferBusy by remember { mutableStateOf(false) }
@@ -385,14 +415,14 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(notice) { if(notice.isNotBlank()) { delay(2000);notice="" } }
         LaunchedEffect(resultMessage) { if(resultMessage.isNotBlank()) { notice=resultMessage;resultMessage="" } }
         val screenshots=remember(media){media.filter{it.screenshot}}
-        val albumTiles=remember(media,favorites,albums){
+        val albumTiles=remember(media,favorites,albums,coverChoices){
             val favoriteMedia=media.filter{!it.screenshot&&it.key in favorites}
             val folders=media.groupBy{it.folderKey}.entries.sortedWith(compareBy<Map.Entry<String,List<MediaItem>>>{if(it.value.firstOrNull()?.folder.equals("Camera",true))0 else 1}.thenByDescending{it.value.firstOrNull()?.date?:0L}.thenBy{it.key.lowercase()})
             listOf(CollectionTile("favorites","Favorites",favoriteMedia.size,favoriteMedia.firstOrNull(),"Album Favorites"))+
                 folders.map{(key,items)->CollectionTile("folder:"+key,items.first().folder,items.size,items.firstOrNull(),if(items.all{it.screenshot})"SnapKit" else "Folder:"+key)}+
                 albums.map{(name,ids)->val items=media.filter{it.key in ids};CollectionTile("custom:"+name,name,items.size,items.firstOrNull(),"Album:"+name)}
         }
-        val smartTiles=remember(screenshots,smart){
+        val smartTiles=remember(screenshots,smart,coverChoices){
             val byKey=screenshots.associateBy{it.key}
             smart.toSortedMap().mapNotNull{(name,ids)->val items=ids.mapNotNull{byKey[it]}.sortedByDescending{it.date};if(items.isEmpty())null else CollectionTile("smart:"+name,name,items.size,items.firstOrNull(),"Smart:"+name)}
         }
@@ -429,7 +459,7 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(locked){if(locked&&closingViewer){viewer=emptyList();closingViewer=false}}
         BackHandler(enabled=true) { if(locked) moveTaskToBack(true) else back() }
         GalleryExpressiveTheme(colors) {
-            val selectionPadding by animateDpAsState(if(selecting)124.dp else 0.dp,tween(280,easing=GalleryMotion.Ease),label="selectionPadding")
+            val selectionPadding by animateDpAsState(if(selecting&&screen.isNotBlank())96.dp else 0.dp,tween(280,easing=GalleryMotion.Ease),label="selectionPadding")
             if(locked) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
@@ -484,7 +514,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(sharedLayout.title+" · applies across Gallery")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.8 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.9 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -502,7 +532,7 @@ class MainActivity : FragmentActivity() {
                                 "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Media",media.size){open("All Media")}
                                     Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
-                                    CollectionSection("Albums",sharedLayout,{setSharedLayout(it)},albumTiles,onDelete={collectionTarget=it}){tile->
+                                    CollectionSection("Albums",sharedLayout,{setSharedLayout(it)},albumTiles.map{tile->tile.copy(cover=media.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){tile->
                                         if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen=""}else open(tile.route)
                                     }
                                 }
@@ -564,12 +594,12 @@ class MainActivity : FragmentActivity() {
                                         if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Default.AutoAwesome,null)
                                         Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization",style=MaterialTheme.typography.labelLarge)
                                     }
-                                    CollectionSection("Smart Collections",sharedLayout,{setSharedLayout(it)},smartTiles,onDelete={collectionTarget=it}){open(it.route)}
+                                    CollectionSection("Smart Collections",sharedLayout,{setSharedLayout(it)},smartTiles.map{tile->tile.copy(cover=screenshots.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){open(it.route)}
                                     if(unsortedCount>0)ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(unsortedCount.toString()+" screenshots")},leadingContent={Icon(Icons.Default.FolderOpen,null)},modifier=Modifier.galleryClickable{open("Unsorted")})
                                 }
                                 "Screenshot Tags" -> Column(Modifier.verticalScroll(rememberScrollState())){
                                     if(tags.isEmpty())Text("Tap + to create your first tag",Modifier.padding(16.dp))
-                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Label,null)},trailingContent={CollectionOverflow{collectionTarget=CollectionTile("tag:"+name,name,ids.size,null,"Tag:"+name)}},modifier=Modifier.galleryClickable{open("Tag:"+name,"Screenshot Tags")})}
+                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Label,null)},trailingContent={CollectionOverflow(allowRename=true){action->collectionName=name;collectionAction=action;collectionTarget=CollectionTile("tag:"+name,name,ids.size,null,"Tag:"+name)}},modifier=Modifier.galleryClickable{open("Tag:"+name,"Screenshot Tags")})}
                                 }
                                 else -> {
                                     val visible=remember(page,media,trash,favorites,temporary,tags,smart,albums,ocr,filter,query){visibleFor(page)}
@@ -585,7 +615,7 @@ class MainActivity : FragmentActivity() {
                                             trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
                                         }
                                     }
-                                    MediaGrid(visible,false,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=selected+item.key},favorites=favorites,trash=page=="Trash",layout=sharedLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->toggleFavorite(item) },selectionMode=selecting,selectionPadding=selectionPadding)
+                                    MediaGrid(visible,false,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key},favorites=favorites,trash=page=="Trash",layout=sharedLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->toggleFavorite(item) },selectionMode=selecting,selectionPadding=selectionPadding)
                                 }
                             }
                         }
@@ -593,7 +623,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 // Independent overlay bars avoid resizing the outgoing/incoming page during navigation.
-                AnimatedVisibility(visible=screen.isBlank(),modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(280,easing=GalleryMotion.Ease)),exit=fadeOut(tween(200,easing=GalleryMotion.Ease))){
+                AnimatedVisibility(visible=screen.isBlank()&&!selecting,modifier=Modifier.align(Alignment.BottomCenter),enter=slideInVertically(tween(320,delayMillis=120,easing=GalleryMotion.Ease)){it}+fadeIn(tween(240,delayMillis=120)),exit=slideOutVertically(tween(230,easing=GalleryMotion.Ease)){it}+fadeOut(tween(180))){
                     Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
                     NavigationBar(containerColor=Color.Transparent,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0)) {
                         tabs.forEachIndexed { i,t ->
@@ -603,7 +633,7 @@ class MainActivity : FragmentActivity() {
                     }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom=if(screen.isBlank())88.dp else 0.dp)){
+                Box(Modifier.align(Alignment.BottomCenter)){
                     SelectionActionBar(visible=selecting,count=selected.size,trash=route=="Trash",onAll={selected=(visible.map{it.key}+if(route=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()},onRestore={confirm="restoreSelected"},onDelete={confirm=if(route=="Trash")"deleteSelected" else "trashSelected"},onCancel={selecting=false;selected=emptySet()},onSmart=if(route=="Unsorted"||route=="All Screenshots"||route.startsWith("Smart:")){ {smartName="";smartAssign=true} }else null)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp).padding(bottom=(if(screen.isBlank())88.dp else 0.dp)+selectionPadding)){GalleryNotice(mediaOperation.ifBlank{notice})}
@@ -690,13 +720,34 @@ class MainActivity : FragmentActivity() {
                     }
                     collectionTarget=null
                 }
-                MediaActionSheet(action=MediaSheetAction.Trash,count=if(actualFolder)batch.size else maxOf(1,batch.size),onDismiss={collectionTarget=null},
-                    titleOverride=if(actualFolder)"Move "+name+" to Trash?" else "Delete "+name+"?",
+                val dismiss={collectionTarget=null}
+                when(collectionAction){
+                    "select"->LaunchedEffect(tile.key){collectionTarget=null;open(if(actualFolder)"Folder:"+tile.key.substringAfter(':') else tile.route);selecting=true;selected=batch.map{it.key}.toSet()}
+                    "rename"->CollectionRenameSheet(collectionName,{collectionName=it},onDismiss=dismiss,valid=collectionName.trim().isNotEmpty()&&collectionName.trim().length<=60&&collectionName.trim()!=name&&when{tile.key.startsWith("custom:")->collectionName.trim() !in albums;tile.key.startsWith("smart:")->collectionName.trim() !in smart;tile.key.startsWith("tag:")->collectionName.trim() !in tags;else->false},onConfirm={
+                        val newName=collectionName.trim()
+                        when{
+                            tile.key.startsWith("custom:")->saveAlbums((albums-name)+(newName to albums[name].orEmpty()))
+                            tile.key.startsWith("smart:")->{saveSmart((smart-name)+(newName to smart[name].orEmpty()));smartOverrides=smartOverrides+batch.associate{it.key to setOf(newName)};repo.writeMap("smartOverrides",smartOverrides)}
+                            tile.key.startsWith("tag:")->saveTags((tags-name)+(newName to tags[name].orEmpty()))
+                        }
+                        val newKey=tile.key.substringBefore(':')+":"+newName
+                        coverChoices[tile.key]?.let{coverChoices=(coverChoices-tile.key)+(newKey to it);repo.writeMap("collectionCovers",coverChoices)}
+                        collectionTarget=null
+                    })
+                    "cover"->CollectionCoverSheet(batch,onDismiss=dismiss,onChoose={item->coverChoices=coverChoices+(tile.key to setOf(item.key));repo.writeMap("collectionCovers",coverChoices);collectionTarget=null})
+                    "details"->CollectionDetailsSheet(name,batch,if(actualFolder)batch.firstOrNull()?.folderPath else null,onDismiss=dismiss)
+                    "move"->CollectionMoveSheet(batch,media,onDismiss=dismiss,onMove={destination->
+                        collectionTarget=null
+                        moveFolderMedia(batch,destination)
+                    })
+                    else->MediaActionSheet(action=MediaSheetAction.Trash,count=if(actualFolder)batch.size else maxOf(1,batch.size),onDismiss=dismiss,
+                    titleOverride="Move "+name+" to Trash?",
                     primaryOverride=if(actualFolder)"Move "+batch.size+" items to Trash" else if(tile.key=="favorites")"Clear favorites only" else "Remove collection only",
                     descriptionOverride=if(actualFolder)"Move all "+batch.size+" accessible photos and videos in this folder to Trash. Other files in the folder are not affected." else "Remove this collection without deleting its media, or move all "+batch.size+" media items to Trash as well.",
                     onConfirm={if(actualFolder){collectionTarget=null;changeMedia(batch,"trash",successMessage="Folder media moved to Trash")}else removeCollection()},
                     alternativeLabel=if(!actualFolder&&batch.isNotEmpty())"Move all "+batch.size+" items to Trash" else null,
                     onAlternative=if(!actualFolder&&batch.isNotEmpty()){{collectionTarget=null;changeMedia(batch,"trash",successMessage="Collection media moved to Trash"){removeCollection()}}}else null)
+                }
             }
             if(smartAssign)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
             if(create.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})

@@ -46,7 +46,7 @@ internal fun durationLabel(ms:Long):String{
     }
 }
 private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Icons.Default.ViewList;GalleryLayout.Grid->Icons.Default.GridView;GalleryLayout.Cards->Icons.Default.ViewAgenda;GalleryLayout.Compact->Icons.Default.Apps}
-@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onDelete:((CollectionTile)->Unit)?=null,onOpen:(CollectionTile)->Unit){
+@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onAction:((CollectionTile,String)->Unit)?=null,onOpen:(CollectionTile)->Unit){
     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
         Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
         LayoutPicker(layout,onLayout)
@@ -57,7 +57,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
                 Surface(shape=MaterialTheme.shapes.medium,modifier=Modifier.size(58.dp),color=MaterialTheme.colorScheme.surfaceVariant){
                     if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Folder,null)}
                 }
-            },trailingContent={if(onDelete!=null)CollectionOverflow{onDelete(tile)}},modifier=Modifier.galleryClickable{onOpen(tile)})
+            },trailingContent={if(onAction!=null)CollectionOverflow(allowRename=tile.key.startsWith("custom:")||tile.key.startsWith("smart:")||tile.key.startsWith("tag:")){action->onAction(tile,action)}},modifier=Modifier.galleryClickable{onOpen(tile)})
         }}
     }else tiles.chunked(layout.columns).forEach{group->
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -69,7 +69,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
                     }
                     Row(Modifier.fillMaxWidth().padding(start=7.dp),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f).padding(vertical=6.dp)){Text(tile.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium);Text(tile.count.toString(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                        if(onDelete!=null)CollectionOverflow{onDelete(tile)}
+                        if(onAction!=null)CollectionOverflow(allowRename=tile.key.startsWith("custom:")||tile.key.startsWith("smart:")||tile.key.startsWith("tag:")){action->onAction(tile,action)}
                     }
                 }
             }}
@@ -91,12 +91,13 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
     }else AsyncImage(item.uri,item.name,modifier,contentScale=ContentScale.Crop)
 }
 
-@Composable internal fun CollectionOverflow(onDelete:()->Unit){
+@Composable internal fun CollectionOverflow(allowRename:Boolean=false,onAction:(String)->Unit){
     var expanded by remember{mutableStateOf(false)}
     Box{
         IconButton({expanded=true},modifier=Modifier.size(40.dp)){Icon(Icons.Default.MoreVert,"Collection options",Modifier.size(20.dp))}
         DropdownMenu(expanded,{expanded=false}){
-            DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={expanded=false;onDelete()})
+            val entries= listOf(Triple("select","Select all",Icons.Default.SelectAll),Triple("rename","Rename",Icons.Default.Edit),Triple("cover","Change cover",Icons.Default.Image),Triple("details","Details",Icons.Default.Info),Triple("move","Move to another folder",Icons.Default.DriveFileMove),Triple("trash","Move to Trash",Icons.Default.DeleteOutline))
+            entries.filter{it.first!="rename"||allowRename}.forEach{(action,label,icon)->DropdownMenuItem(text={Text(label)},leadingIcon={Icon(icon,null)},onClick={expanded=false;onAction(action)})}
         }
     }
 }
