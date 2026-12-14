@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable internal fun SelectionBadge(visible:Boolean,trash:Boolean,modifier:Modifier=Modifier){
-    AnimatedVisibility(visible,modifier,enter=fadeIn(tween(180)),exit=fadeOut(tween(210))){
+    AnimatedVisibility(visible,modifier,enter=fadeIn(tween(190,easing=GalleryMotion.Ease)),exit=fadeOut(tween(230,easing=GalleryMotion.Ease))){
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.27f)),contentAlignment=Alignment.Center){
             Surface(color=MaterialTheme.colorScheme.primary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(if(trash)46.dp else 36.dp)){
                 Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Check,"Selected",tint=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.size(26.dp))}
@@ -27,20 +27,22 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable internal fun SelectionActionBar(visible:Boolean,count:Int,trash:Boolean,onAll:()->Unit,onRestore:()->Unit,onDelete:()->Unit,onCancel:()->Unit){
+@Composable internal fun SelectionActionBar(visible:Boolean,count:Int,trash:Boolean,onAll:()->Unit,onRestore:()->Unit,onDelete:()->Unit,onCancel:()->Unit,onSmart:(()->Unit)?=null){
     var last by remember{mutableIntStateOf(count)}
     SideEffect{if(visible)last=count}
+    val displayCount=if(visible)count else last
     AnimatedVisibility(visible,enter=fadeIn(tween(240))+expandVertically(tween(300,easing=GalleryMotion.Ease),expandFrom=Alignment.Bottom),exit=fadeOut(tween(190))+shrinkVertically(tween(280,easing=GalleryMotion.Ease),shrinkTowards=Alignment.Bottom)){
         Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
             Column(Modifier.padding(horizontal=12.dp,vertical=4.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Text((if(visible)count else last).toString()+" selected",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                    IconButton(onCancel){Icon(Icons.Default.Close,"Cancel selection")}
+                    Text(displayCount.toString()+" selected",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                    if(onSmart!=null)IconButton(onSmart,enabled=visible&&displayCount>0){Icon(Icons.Default.DriveFileMove,"Move to Smart Collection")}
+                    IconButton(onCancel,enabled=visible){Icon(Icons.Default.Close,"Cancel selection")}
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-                    FilledTonalButton(onAll,modifier=Modifier.weight(1f)){Text("All")}
-                    if(trash)FilledTonalButton(onRestore,enabled=count>0,modifier=Modifier.weight(1f)){Text("Restore")}
-                    Button(onDelete,enabled=count>0,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text(if(trash)"Delete" else "Trash")}
+                    FilledTonalButton(onAll,enabled=visible,modifier=Modifier.weight(1f)){Text("All")}
+                    if(trash)FilledTonalButton(onRestore,enabled=displayCount>0&&visible,modifier=Modifier.weight(1f)){Text("Restore")}
+                    Button(onDelete,enabled=displayCount>0&&visible,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text(if(trash)"Delete" else "Trash")}
                 }
             }
         }
@@ -84,6 +86,19 @@ import kotlinx.coroutines.launch
             }
             Button({finish(onConfirm)},enabled=!submitting,modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)){Text("Mark temporary")}
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){if(marked)TextButton({finish(onRemove)},enabled=!submitting){Text("Remove timer")};TextButton({finish(onDismiss)},enabled=!submitting){Text("Cancel")}}
+        }
+    }
+}
+
+/** Independent thumbnail favorite toggle; does not open the media viewer. */
+@Composable internal fun FavoriteThumbnailButton(visible:Boolean,checked:Boolean,onToggle:()->Unit,modifier:Modifier=Modifier){
+    AnimatedVisibility(visible,modifier,enter=fadeIn(tween(180)),exit=fadeOut(tween(180))){
+        IconToggleButton(checked=checked,onCheckedChange={onToggle()},modifier=Modifier.size(48.dp)){
+            Surface(color=if(checked)MaterialTheme.colorScheme.primaryContainer else Color.Black.copy(alpha=.52f),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(32.dp)){
+                Box(contentAlignment=Alignment.Center){
+                    Icon(if(checked)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(checked)"Remove from Favorites" else "Add to Favorites",tint=if(checked)MaterialTheme.colorScheme.onPrimaryContainer else Color.White,modifier=Modifier.size(19.dp))
+                }
+            }
         }
     }
 }
