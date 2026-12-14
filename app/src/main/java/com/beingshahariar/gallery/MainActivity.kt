@@ -459,7 +459,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.galleryClickable{open("Home Screen")})
                                     ListItem(headlineContent={Text("Media permission")},modifier=Modifier.galleryClickable{askMedia()})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.3 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.4 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
                                     if(vaultUnlocked) VaultScreen(vault,media,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})

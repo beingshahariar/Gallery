@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.3-debug
+          name: Gallery-v1.0.4-debug
           path: |
             app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -42,13 +42,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-3-release
+      group: gallery-v1-0-4-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.3-debug
+          name: Gallery-v1.0.4-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -56,26 +56,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.3"' app/build.gradle.kts
-          grep -Fq 'versionCode = 4' app/build.gradle.kts
-          if gh release view v1.0.3 >/dev/null 2>&1; then
-            echo 'v1.0.3 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.4"' app/build.gradle.kts
+          grep -Fq 'versionCode = 5' app/build.gradle.kts
+          if gh release view v1.0.4 >/dev/null 2>&1; then
+            echo 'v1.0.4 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-universal-debug.apk Gallery-v1.0.3.apk
-          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.3-arm64.apk
-          test -s Gallery-v1.0.3.apk
+          cp verified-apk/app-universal-debug.apk Gallery-v1.0.4.apk
+          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.4-arm64.apk
+          test -s Gallery-v1.0.4.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.3.apk
-          "$signer" verify --verbose --print-certs Gallery-v1.0.3-arm64.apk
-          sha256sum Gallery-v1.0.3.apk Gallery-v1.0.3-arm64.apk > Gallery-v1.0.3.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.4.apk
+          "$signer" verify --verbose --print-certs Gallery-v1.0.4-arm64.apk
+          sha256sum Gallery-v1.0.4.apk Gallery-v1.0.4-arm64.apk > Gallery-v1.0.4.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.3 — gallery organization and playback
+          ## Gallery v1.0.4 — gallery organization and playback
 
           - Photos are grouped by capture date, newest first, across the All, All Photos, Screenshots, Videos and Favorites filters.
           - Albums and Smart Collections share List, Grid, Cards and Compact layouts. Favorites and Camera lead Albums. Unsorted is hidden when empty.
-          - Trash has the same four layouts, consistent metadata and large centered selection badges.
+          - Trash has the same four layouts, consistent metadata and large centered selection badges. Final shortcut order: Select, Select All, Restore All, Empty Trash.
           - Native video playback supports play/pause, 10-second skips, a seek bar and elapsed/total duration. Videos can be stored and streamed in the encrypted Vault.
           - Temporary screenshots have a persistent selectable deadline (30 seconds through 7 days). Expired items stay available for review; no silent deletion.
           - Tap photos or videos to hide/reveal viewer bars, pinch or double-tap photos to zoom, and fade/scale back to the retained gallery.
@@ -88,5 +88,5 @@ jobs:
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. Vault limits: images 64 MB, videos 4 GiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
-          gh release create v1.0.3 Gallery-v1.0.3.apk Gallery-v1.0.3-arm64.apk Gallery-v1.0.3.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.3' --latest --notes-file notes.md
-          gh release view v1.0.3 --json url,isDraft,assets
+          gh release create v1.0.4 Gallery-v1.0.4.apk Gallery-v1.0.4-arm64.apk Gallery-v1.0.4.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.4' --latest --notes-file notes.md
+          gh release view v1.0.4 --json url,isDraft,assets
