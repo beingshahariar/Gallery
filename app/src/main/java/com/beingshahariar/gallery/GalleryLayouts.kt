@@ -1,0 +1,89 @@
+package com.beingshahariar.gallery
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+internal enum class GalleryLayout(val title:String,val columns:Int){
+    List("List",1), Grid("Grid",3), Cards("Cards",2), Compact("Compact grid",4);
+    companion object { fun parse(value:String?)=entries.firstOrNull{it.name==value}?:Grid }
+}
+internal data class CollectionTile(val key:String,val title:String,val count:Int,val cover:MediaItem?,val route:String)
+internal fun dayOf(item:MediaItem,zone:ZoneId=ZoneId.systemDefault()):LocalDate? =
+    if(item.date<=0)null else Instant.ofEpochSecond(item.date).atZone(zone).toLocalDate()
+internal fun dateTitle(day:LocalDate?):String{
+    val today=LocalDate.now()
+    return when(day){null->"Unknown date";today->"Today";today.minusDays(1)->"Yesterday";else->day.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy",Locale.getDefault()))}
+}
+internal fun durationLabel(ms:Long):String{
+    if(ms<=0)return "Expired"
+    val seconds=(ms+999)/1000
+    return when{seconds<60->"$seconds sec left";seconds<3600->((seconds+59)/60).toString()+" min left";seconds<86400->((seconds+3599)/3600).toString()+" hr left";else->((seconds+86399)/86400).toString()+" days left"}
+}
+@Composable internal fun LayoutPicker(layout:GalleryLayout,onChange:(GalleryLayout)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Box{
+        IconButton({expanded=true}){Icon(layoutIcon(layout),"Layout: "+layout.title)}
+        DropdownMenu(expanded,{expanded=false}){
+            GalleryLayout.entries.forEach{mode->
+                DropdownMenuItem(text={Text(mode.title)},leadingIcon={Icon(layoutIcon(mode),null)},trailingIcon={if(mode==layout)Icon(Icons.Default.Check,"Selected")},onClick={onChange(mode);expanded=false})
+            }
+        }
+    }
+}
+private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Icons.Default.ViewList;GalleryLayout.Grid->Icons.Default.GridView;GalleryLayout.Cards->Icons.Default.ViewAgenda;GalleryLayout.Compact->Icons.Default.Apps}
+@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onOpen:(CollectionTile)->Unit){
+    Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
+        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+        LayoutPicker(layout,onLayout)
+    }
+    if(layout==GalleryLayout.List){
+        tiles.forEach{tile->key(tile.key){
+            ListItem(headlineContent={Text(tile.title,maxLines=1,overflow=TextOverflow.Ellipsis)},supportingContent={Text(tile.count.toString()+" items")},leadingContent={
+                Surface(shape=MaterialTheme.shapes.medium,modifier=Modifier.size(58.dp),color=MaterialTheme.colorScheme.surfaceVariant){
+                    if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Folder,null)}
+                }
+            },modifier=Modifier.galleryClickable{onOpen(tile)})
+        }}
+    }else tiles.chunked(layout.columns).forEach{group->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            group.forEach{tile->key(tile.key){
+                val interaction=remember{MutableInteractionSource()}
+                Card(onClick={onOpen(tile)},modifier=Modifier.weight(1f).padding(vertical=4.dp).galleryPress(interaction),interactionSource=interaction){
+                    Box(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.4f else 1f),contentAlignment=Alignment.Center){
+                        if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Icon(Icons.Default.Folder,null,Modifier.size(32.dp))
+                    }
+                    Text(tile.title,Modifier.padding(start=7.dp,end=5.dp,top=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                    Text(tile.count.toString(),Modifier.padding(start=7.dp,bottom=7.dp),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }}
+            repeat(layout.columns-group.size){Spacer(Modifier.weight(1f))}
+        }
+    }
+}
+@Composable internal fun MediaThumbnail(item:MediaItem,modifier:Modifier=Modifier){
+    if(item.video){
+        val context=androidx.compose.ui.platform.LocalContext.current
+        val bitmap by produceState<android.graphics.Bitmap?>(null,item.uri){
+            value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                runCatching{context.contentResolver.loadThumbnail(item.uri,android.util.Size(240,240),null)}.getOrNull()
+            }
+        }
+        if(bitmap!=null)AsyncImage(bitmap,item.name,modifier,contentScale=ContentScale.Crop)
+        else Box(modifier,contentAlignment=Alignment.Center){Icon(Icons.Default.PlayCircle,null)}
+    }else AsyncImage(item.uri,item.name,modifier,contentScale=ContentScale.Crop)
+}
