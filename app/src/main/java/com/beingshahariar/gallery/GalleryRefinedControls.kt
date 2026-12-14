@@ -35,17 +35,17 @@ import kotlinx.coroutines.launch
     SideEffect{if(visible)last=count}
     val displayCount=if(visible)count else last
     AnimatedVisibility(visible,enter=slideInVertically(tween(340,delayMillis=120,easing=GalleryMotion.Ease),initialOffsetY={it})+fadeIn(tween(240,delayMillis=120)),exit=slideOutVertically(tween(260,easing=GalleryMotion.Ease),targetOffsetY={it})+fadeOut(tween(180))){
-        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=galleryTileContentColor(),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){
+        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryActionColor(),contentColor=galleryActionContentColor(),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){
             Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
                 Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(34.dp)){
                     Box(contentAlignment=Alignment.Center){AnimatedContent(displayCount,transitionSpec={ (scaleIn(tween(180))+fadeIn()) togetherWith (scaleOut(tween(120))+fadeOut()) },label="selectionCount"){Text(it.toString(),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onPrimaryContainer)}}
                 }
-                if(onSmart!=null)ViewerAction(Icons.Default.DriveFileMove,"Move",onSmart,Modifier.weight(1f),enabled=visible&&displayCount>0&&mediaActionsEnabled,accent=true)
-                if(trash||privateMode)ViewerAction(Icons.Default.Restore,"Restore",onRestore,Modifier.weight(1f),enabled=visible&&displayCount>0,accent=true)
-                ViewerAction(Icons.Default.SelectAll,"Select All",onAll,Modifier.weight(1f),enabled=visible,accent=true)
-                if(onShare!=null)ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),enabled=visible&&displayCount>0&&mediaActionsEnabled,accent=true)
-                ViewerAction(Icons.Default.DeleteOutline,if(trash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=visible&&displayCount>0,destructive=true,accent=true)
-                ViewerAction(Icons.Default.Close,"Cancel",onCancel,Modifier.weight(1f),enabled=visible,accent=true)
+                if(onSmart!=null)ViewerAction(Icons.Default.DriveFileMove,"Move",onSmart,Modifier.weight(1f),enabled=visible&&displayCount>0&&mediaActionsEnabled,tonal=true)
+                if(trash||privateMode)ViewerAction(Icons.Default.Restore,"Restore",onRestore,Modifier.weight(1f),enabled=visible&&displayCount>0,tonal=true)
+                ViewerAction(Icons.Default.SelectAll,"Select All",onAll,Modifier.weight(1f),enabled=visible,tonal=true)
+                if(onShare!=null)ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),enabled=visible&&displayCount>0&&mediaActionsEnabled,tonal=true)
+                ViewerAction(Icons.Default.DeleteOutline,if(trash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=visible&&displayCount>0,destructive=true,tonal=true)
+                ViewerAction(Icons.Default.Close,"Cancel",onCancel,Modifier.weight(1f),enabled=visible,tonal=true)
             }
         }
     }

@@ -34,19 +34,27 @@ import androidx.compose.ui.unit.dp
         )
     }
     MaterialExpressiveTheme(colorScheme=colors,motionScheme=MotionScheme.expressive(),shapes=shapes,typography=typography){
-        CompositionLocalProvider(LocalGalleryAccent provides (colors.primary to colors.onPrimary)){content()}
+        CompositionLocalProvider(
+            LocalGalleryAccent provides (colors.primary to colors.onPrimary),
+            LocalGalleryActionColors provides (colors.secondaryContainer to colors.onSecondaryContainer)
+        ){content()}
     }
 }
 
-/** Shared full-strength wallpaper accent for selected navigation, summaries and viewer chrome. */
+/** Full-strength wallpaper accent for selected navigation and summaries. */
 private val LocalGalleryAccent=compositionLocalOf<Pair<Color,Color>?>{null}
 @Composable internal fun galleryTileColor():Color = LocalGalleryAccent.current?.first?:MaterialTheme.colorScheme.primary
 @Composable internal fun galleryTileContentColor():Color = LocalGalleryAccent.current?.second?:MaterialTheme.colorScheme.onPrimary
 
+/** Shared tonal surface used by Private Trash and all media viewer/selection chrome. */
+private val LocalGalleryActionColors=compositionLocalOf<Pair<Color,Color>?>{null}
+@Composable internal fun galleryActionColor():Color = LocalGalleryActionColors.current?.first?:MaterialTheme.colorScheme.secondaryContainer
+@Composable internal fun galleryActionContentColor():Color = LocalGalleryActionColors.current?.second?:MaterialTheme.colorScheme.onSecondaryContainer
+
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier,accent:Boolean=false){
-    val background=if(accent)galleryTileColor() else MaterialTheme.colorScheme.surfaceContainerHigh
-    val foreground=if(accent)galleryTileContentColor() else MaterialTheme.colorScheme.onSurface
+@Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier,tonal:Boolean=false){
+    val background=if(tonal)galleryActionColor() else MaterialTheme.colorScheme.surfaceContainerHigh
+    val foreground=if(tonal)galleryActionContentColor() else MaterialTheme.colorScheme.onSurface
     TopAppBar(title=title,navigationIcon=navigationIcon,actions=actions,
         modifier=modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp).clip(MaterialTheme.shapes.extraLarge),
         windowInsets=WindowInsets(0,0,0,0),

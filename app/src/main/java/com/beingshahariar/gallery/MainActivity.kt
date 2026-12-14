@@ -539,7 +539,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.22 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.23 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -730,19 +730,19 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){-it}){
-                        GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},accent=true)
+                        GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},tonal=true)
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
-                        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=galleryTileContentColor(),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
+                        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryActionColor(),contentColor=galleryActionContentColor(),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),accent=true,active=item.key in favorites)
+                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),tonal=true,active=item.key in favorites)
                                 ViewerAction(Icons.Default.Share,"Share",{
                                     try{shareMedia(this@MainActivity,listOf(item.uri),listOf(if(item.video)"video/*" else "image/*"))}catch(e:Exception){notice=e.localizedMessage?:"Unable to share media"}
-                                },Modifier.weight(1f),accent=true)
-                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f),accent=true)
-                                ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),accent=true,enabled=!vaultTransferBusy)
-                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),accent=true,active=item.key in temporary)
-                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),accent=true,destructive=true)
+                                },Modifier.weight(1f),tonal=true)
+                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f),tonal=true)
+                                ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),tonal=true,enabled=!vaultTransferBusy)
+                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),tonal=true,active=item.key in temporary)
+                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),tonal=true,destructive=true)
                             }
                         }
                     }
@@ -954,10 +954,10 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@Composable internal fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false,accent:Boolean=false){
+@Composable internal fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false,tonal:Boolean=false){
     val interaction=remember{MutableInteractionSource()}
-    val foreground=if(accent)galleryTileContentColor() else MaterialTheme.colorScheme.onSurface
-    val tint=if(!enabled)foreground.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive&&!accent)MaterialTheme.colorScheme.error else foreground
+    val foreground=if(tonal)galleryActionContentColor() else MaterialTheme.colorScheme.onSurface
+    val tint=if(!enabled)foreground.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive&&!tonal)MaterialTheme.colorScheme.error else foreground
     Column(modifier.heightIn(min=76.dp).galleryPress(interaction,enabled,.92f).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=LocalIndication.current,onClick=onClick).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Surface(shape=MaterialTheme.shapes.extraLarge,color=if(active)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,modifier=Modifier.size(width=44.dp,height=36.dp)){
             Box(contentAlignment=Alignment.Center){Icon(icon,null,Modifier.size(23.dp),tint=tint)}
