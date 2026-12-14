@@ -48,7 +48,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 data class VaultPhoto(val name:String,val mime:String,val bytes:ByteArray)
-private data class VaultMetadata(val name:String,val mime:String)
+private data class VaultMetadata(val name:String,val mime:String,val date:Long=0L)
+internal data class VaultDatedItem(val id:String,val date:Long)
 class EncryptedVault(private val context:Context){
     private val folder=File(context.noBackupFilesDir,"vault").apply{mkdirs()}
     private val maxImageBytes=64L*1024*1024
@@ -93,8 +94,11 @@ class EncryptedVault(private val context:Context){
     }
     private fun metadata(bytes:ByteArray):VaultMetadata=DataInputStream(ByteArrayInputStream(bytes)).use{
         val name=it.readUTF();val mime=it.readUTF()
-        require(name.isNotBlank()&&(mime.startsWith("image/")||mime.startsWith("video/"))&&it.read()==-1){"Invalid encrypted metadata"}
-        VaultMetadata(name,mime)
+        require(name.isNotBlank()&&(mime.startsWith("image/")||mime.startsWith("video/"))){"Invalid encrypted metadata"}
+        // Old authenticated headers end after the MIME type.
+        val date=when(it.available()){0->0L;8->it.readLong();else->error("Invalid encrypted metadata")}
+        require(date>=0&&it.read()==-1){"Invalid encrypted metadata"}
+        VaultMetadata(name,mime,date)
     }
     private suspend fun decode(source:File,id:String,sink:OutputStream):VaultMetadata{
         require(source.length() in 29L..(maxBytes+2L*1024*1024)){"Invalid encrypted file size"}
@@ -143,7 +147,7 @@ class EncryptedVault(private val context:Context){
         val temp=File(folder,id+".tmp")
         val secret=key()
         val originalDigest=MessageDigest.getInstance("SHA-256")
-        val header=ByteArrayOutputStream().also{DataOutputStream(it).use{d->d.writeUTF(name);d.writeUTF(mime)}}.toByteArray()
+        val header=ByteArrayOutputStream().also{DataOutputStream(it).use{d->d.writeUTF(name);d.writeUTF(mime);d.writeLong(item.date.coerceAtLeast(0L))}}.toByteArray()
         var total=0L
         try{
             FileOutputStream(temp).use{fileOut->
@@ -175,7 +179,7 @@ class EncryptedVault(private val context:Context){
                 override fun write(b:ByteArray,off:Int,len:Int){verifiedDigest.update(b,off,len)}
             }
             val verified=decode(temp,id,sink)
-            check(verified.name==name&&verified.mime==mime&&MessageDigest.isEqual(originalDigest.digest(),verifiedDigest.digest())){"Encrypted media verification failed; original is kept"}
+            check(verified.name==name&&verified.mime==mime&&verified.date==item.date.coerceAtLeast(0L)&&MessageDigest.isEqual(originalDigest.digest(),verifiedDigest.digest())){"Encrypted media verification failed; original is kept"}
             currentCoroutineContext().ensureActive()
             check(temp.renameTo(file(id))){"Could not commit encrypted image"}
             id
@@ -186,6 +190,24 @@ class EncryptedVault(private val context:Context){
         val output=ByteArrayOutputStream()
         val meta=decode(file(id),id,output)
         VaultPhoto(meta.name,meta.mime,output.toByteArray())
+    }
+    internal fun layoutPreference():GalleryLayout=GalleryLayout.parse(context.getSharedPreferences("gallery",Context.MODE_PRIVATE).getString("vaultLayout","Grid"))
+    internal fun saveLayoutPreference(layout:GalleryLayout){context.getSharedPreferences("gallery",Context.MODE_PRIVATE).edit().putString("vaultLayout",layout.name).apply()}
+    internal suspend fun datedItems(ids:List<String>):List<VaultDatedItem> = withContext(Dispatchers.IO){
+        ids.map { id->
+            currentCoroutineContext().ensureActive()
+            val source=file(id)
+            // Legacy entries have no stored capture date; their import time is the fallback.
+            val date=try{
+                DataInputStream(BufferedInputStream(FileInputStream(source))).use{input->
+                    if(input.readInt()==magic){
+                        val bytes=readBlock(input,key(),id,0)
+                        try{metadata(bytes).date}finally{bytes.fill(0)}
+                    }else 0L
+                }
+            }catch(e:CancellationException){throw e}catch(_:Exception){0L}
+            VaultDatedItem(id,date.takeIf{it>0L}?:source.lastModified()/1000L)
+        }.sortedByDescending{it.date}
     }
     suspend fun name(id:String):String=withContext(Dispatchers.IO){
         val source=file(id)
@@ -304,7 +326,7 @@ class EncryptedVault(private val context:Context){
         }?:decode(source,id,object:OutputStream(){override fun write(b:Int){};override fun write(b:ByteArray,off:Int,len:Int){}})
         val values=ContentValues().apply{
             put(MediaStore.Images.Media.DISPLAY_NAME,meta.name.substringAfterLast('/').substringAfterLast('\\'))
-            put(MediaStore.Images.Media.MIME_TYPE,meta.mime);put(MediaStore.Images.Media.RELATIVE_PATH,if(meta.mime.startsWith("video/"))"Movies/Gallery" else "Pictures/Gallery");put(MediaStore.Images.Media.IS_PENDING,1)
+            put(MediaStore.Images.Media.MIME_TYPE,meta.mime);if(meta.date>0L)put("datetaken",meta.date*1000L);put(MediaStore.Images.Media.RELATIVE_PATH,if(meta.mime.startsWith("video/"))"Movies/Gallery" else "Pictures/Gallery");put(MediaStore.Images.Media.IS_PENDING,1)
         }
         val resolver=context.contentResolver
         val collection=if(meta.mime.startsWith("video/"))MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

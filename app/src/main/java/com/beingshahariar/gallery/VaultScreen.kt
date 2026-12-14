@@ -3,6 +3,15 @@ package com.beingshahariar.gallery
 import android.graphics.Bitmap
 import android.media.MediaDataSource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ExperimentalFoundationApi
+import java.time.Instant
+import java.time.ZoneId
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,12 +43,18 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
 @Composable fun VaultScreen(
     vault:EncryptedVault,media:List<MediaItem>,onNotice:(String)->Unit,onExport:()->Unit,
     onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit
 ){
     var ids by remember(refresh){mutableStateOf(vault.ids())}
+    var layout by remember{mutableStateOf(vault.layoutPreference())}
+    val gridState=rememberLazyGridState()
+    var dated by remember{mutableStateOf<List<VaultDatedItem>>(emptyList())}
+    var loadingDates by remember{mutableStateOf(true)}
+    LaunchedEffect(ids){loadingDates=true;dated=vault.datedItems(ids);loadingDates=false}
+    val sections=remember(dated,ids){val current=ids.toHashSet();dated.filter{it.id in current}.groupBy{Instant.ofEpochSecond(it.date).atZone(ZoneId.systemDefault()).toLocalDate()}.toList()}
     var choosing by remember{mutableStateOf(false)}
     var chosen by remember{mutableStateOf<Set<String>>(emptySet())}
     var viewing by remember{mutableStateOf("")}
@@ -67,14 +82,20 @@ import kotlinx.coroutines.launch
     Column(Modifier.fillMaxSize().padding(horizontal=8.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Button({chosen=emptySet();choosing=true},enabled=!disabled,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
+            LayoutPicker(layout){layout=it;vault.saveLayoutPreference(it)}
             IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
         }
         if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
         if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private media yet")}
-        else LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=6.dp)){
-            items(ids,key={it}){id->
-                VaultTile(vault,id,enabled=!disabled,onView={viewing=id;failure=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
+        else if(loadingDates&&sections.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+        else LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=6.dp)){
+            sections.forEach{(day,entries)->
+                item(key="day:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=10.dp,bottom=4.dp))}
+                itemsIndexed(entries,key={_,entry->entry.id}){index,entry->
+                    val id=entry.id
+                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,onView={viewing=id;failure=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
+                }
             }
         }
     }
@@ -119,7 +140,7 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable private fun VaultTile(vault:EncryptedVault,id:String,enabled:Boolean,onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
+@Composable private fun VaultTile(vault:EncryptedVault,id:String,layout:GalleryLayout,modifier:Modifier=Modifier,enabled:Boolean,onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
     var thumb by remember(id){mutableStateOf<Bitmap?>(null)}
     var title by remember(id){mutableStateOf("Private media")}
     var video by remember(id){mutableStateOf(false)}
@@ -129,21 +150,38 @@ import kotlinx.coroutines.launch
         try{title=vault.name(id);video=vault.isVideo(id);thumb=vault.thumbnail(id,video)}
         catch(e:CancellationException){throw e}catch(_:Exception){failed=true}
     }
-    Card(onClick=onView,enabled=enabled){
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+    val interaction=remember{MutableInteractionSource()}
+    val thumbContent:@Composable (Modifier)->Unit={size->
+        Box(size.background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
             val bitmap=thumb
             if(bitmap!=null)Image(bitmap.asImageBitmap(),title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             else Icon(if(video)Icons.Default.PlayCircle else if(failed)Icons.Default.Lock else Icons.Default.Image,null,Modifier.size(30.dp))
             if(video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.BottomStart).padding(6.dp),tint=Color.White)
-            Box(Modifier.align(Alignment.TopEnd)){
-                IconButton({menu=true},enabled=enabled){Surface(color=Color.Black.copy(alpha=.54f),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(30.dp)){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Private media actions",tint=Color.White)}}}
-                DropdownMenu(menu,{menu=false}){
-                    DropdownMenuItem(text={Text("Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
-                    DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
-                }
+        }
+    }
+    val actions:@Composable ()->Unit={
+        Box{
+            IconButton({menu=true},enabled=enabled){Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(30.dp)){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Private media actions")}}}
+            DropdownMenu(menu,{menu=false}){
+                DropdownMenuItem(text={Text("Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
+                DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
             }
         }
-        Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
+    }
+    Card(onClick=onView,enabled=enabled,modifier=modifier.galleryPress(interaction,enabled),interactionSource=interaction,shape=MaterialTheme.shapes.large){
+        if(layout==GalleryLayout.List){
+            Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Surface(shape=MaterialTheme.shapes.medium){thumbContent(Modifier.size(76.dp))}
+                Column(Modifier.weight(1f)){Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall);Text(if(video)"Video" else "Photo",style=MaterialTheme.typography.labelSmall)}
+                actions()
+            }
+        }else{
+            Box{
+                thumbContent(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.15f else 1f))
+                Box(Modifier.align(Alignment.TopEnd)){actions()}
+            }
+            if(layout==GalleryLayout.Cards)Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(8.dp))
+        }
     }
 }
 
@@ -155,7 +193,12 @@ import kotlinx.coroutines.launch
     var failure by remember(id){mutableStateOf("")}
     var chrome by remember(id){mutableStateOf(true)}
     var zoom by remember(id){mutableFloatStateOf(1f)}
-    val zoomAnimated by animateFloatAsState(zoom,tween(130),label="privateZoom")
+    val zoomAnimated by animateFloatAsState(zoom,MaterialTheme.motionScheme.fastSpatialSpec<Float>(),label="privateZoom")
+    var closing by remember(id){mutableStateOf(false)}
+    val progress=remember(id){Animatable(0f)}
+    val closeCallback by rememberUpdatedState(onClose)
+    LaunchedEffect(closing){progress.animateTo(if(closing)0f else 1f,tween(if(closing)260 else 340,easing=GalleryMotion.Ease));if(closing)closeCallback()}
+    fun close(){if(enabled)closing=true}
     val transform=rememberTransformableState{scale,_,_->zoom=(zoom*scale).coerceIn(1f,4f)}
     LaunchedEffect(id){
         try{
@@ -165,24 +208,24 @@ import kotlinx.coroutines.launch
     }
     val activeSource=source
     DisposableEffect(activeSource){onDispose{runCatching{activeSource?.close()}}}
-    Dialog(onDismissRequest=onClose,properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn,usePlatformDefaultWidth=false)){
-        Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds(),contentAlignment=Alignment.Center){
+    Dialog(onDismissRequest={close()},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn,usePlatformDefaultWidth=false)){
+        Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds().graphicsLayer{alpha=progress.value},contentAlignment=Alignment.Center){
             val image=bitmap
-            if(activeSource!=null)GalleryVideoPlayer(source=activeSource,modifier=Modifier.fillMaxSize(),controls=chrome,controlsBottom=82.dp,onTap={chrome=!chrome},active=enabled)
-            else if(image!=null)Image(image.asImageBitmap(),title,Modifier.fillMaxSize().pointerInput(id){detectTapGestures(onTap={chrome=!chrome},onDoubleTap={zoom=if(zoom>1.1f)1f else 2.5f})}.transformable(transform).graphicsLayer{scaleX=zoomAnimated;scaleY=zoomAnimated},contentScale=ContentScale.Fit)
+            if(activeSource!=null)GalleryVideoPlayer(source=activeSource,modifier=Modifier.fillMaxSize(),controls=chrome,controlsBottom=82.dp,onTap={chrome=!chrome},active=enabled&&!closing)
+            else if(image!=null)Image(image.asImageBitmap(),title,Modifier.fillMaxSize().pointerInput(id){detectTapGestures(onTap={chrome=!chrome},onDoubleTap={zoom=if(zoom>1.1f)1f else 2.5f})}.transformable(transform).graphicsLayer{scaleX=zoomAnimated*(.92f+.08f*progress.value);scaleY=scaleX},contentScale=ContentScale.Fit)
             else if(failure.isNotBlank())Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(24.dp)){Text(failure,color=Color.White);TextButton(onUnlock){Text("Unlock again")}}
             else CircularProgressIndicator()
-            VaultViewerChrome(visible=chrome||failure.isNotBlank(),title=title,enabled=enabled,onClose=onClose,onReturn=onReturn,onDelete=onDelete,modifier=Modifier.fillMaxSize())
+            VaultViewerChrome(visible=(chrome||failure.isNotBlank())&&!closing,title=title,enabled=enabled&&!closing,onClose={close()},onReturn=onReturn,onDelete=onDelete,modifier=Modifier.fillMaxSize())
         }
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier){
     Box(modifier){
-        AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220)),exit=fadeOut(tween(220))){
+        AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){-it}){
             TopAppBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}},windowInsets=WindowInsets(0,0,0,0))
         }
-        AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220)),exit=fadeOut(tween(220))){
+        AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){it}){
             Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(8.dp)){
                 Row(Modifier.padding(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     FilledTonalButton(onReturn,enabled=enabled,modifier=Modifier.weight(1f)){Icon(Icons.Default.Restore,null);Spacer(Modifier.width(6.dp));Text("Return")}
