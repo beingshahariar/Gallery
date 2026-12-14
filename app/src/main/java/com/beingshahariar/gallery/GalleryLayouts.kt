@@ -46,7 +46,7 @@ internal fun durationLabel(ms:Long):String{
     }
 }
 private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Icons.Default.ViewList;GalleryLayout.Grid->Icons.Default.GridView;GalleryLayout.Cards->Icons.Default.ViewAgenda;GalleryLayout.Compact->Icons.Default.Apps}
-@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onOpen:(CollectionTile)->Unit){
+@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onDelete:((CollectionTile)->Unit)?=null,onOpen:(CollectionTile)->Unit){
     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
         Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
         LayoutPicker(layout,onLayout)
@@ -57,7 +57,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
                 Surface(shape=MaterialTheme.shapes.medium,modifier=Modifier.size(58.dp),color=MaterialTheme.colorScheme.surfaceVariant){
                     if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Folder,null)}
                 }
-            },modifier=Modifier.galleryClickable{onOpen(tile)})
+            },trailingContent={if(onDelete!=null)CollectionOverflow{onDelete(tile)}},modifier=Modifier.galleryClickable{onOpen(tile)})
         }}
     }else tiles.chunked(layout.columns).forEach{group->
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -67,8 +67,10 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
                     Box(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.4f else 1f),contentAlignment=Alignment.Center){
                         if(tile.cover!=null)MediaThumbnail(tile.cover,Modifier.fillMaxSize())else Icon(Icons.Default.Folder,null,Modifier.size(32.dp))
                     }
-                    Text(tile.title,Modifier.padding(start=7.dp,end=5.dp,top=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
-                    Text(tile.count.toString(),Modifier.padding(start=7.dp,bottom=7.dp),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().padding(start=7.dp),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f).padding(vertical=6.dp)){Text(tile.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium);Text(tile.count.toString(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                        if(onDelete!=null)CollectionOverflow{onDelete(tile)}
+                    }
                 }
             }}
             repeat(layout.columns-group.size){Spacer(Modifier.weight(1f))}
@@ -87,4 +89,25 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
         if(bitmap!=null)AsyncImage(bitmap,item.name,modifier,contentScale=ContentScale.Crop)
         else Box(modifier,contentAlignment=Alignment.Center){Icon(Icons.Default.PlayCircle,null)}
     }else AsyncImage(item.uri,item.name,modifier,contentScale=ContentScale.Crop)
+}
+
+@Composable internal fun CollectionOverflow(onDelete:()->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Box{
+        IconButton({expanded=true},modifier=Modifier.size(40.dp)){Icon(Icons.Default.MoreVert,"Collection options",Modifier.size(20.dp))}
+        DropdownMenu(expanded,{expanded=false}){
+            DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={expanded=false;onDelete()})
+        }
+    }
+}
+@Composable internal fun PhotosSummary(media:List<MediaItem>){
+    val counts=remember(media){listOf(media.count{!it.video&&!it.screenshot},media.count{it.video},media.count{it.screenshot})}
+    Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
+        Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null);Spacer(Modifier.width(10.dp));Text("All Media",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f));Text(media.size.toString()+" items",style=MaterialTheme.typography.labelLarge)}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                listOf("Photos","Videos","Screenshots").forEachIndexed{i,label->Column(horizontalAlignment=Alignment.Start){Text(counts[i].toString(),style=MaterialTheme.typography.titleLarge);Text(label,style=MaterialTheme.typography.labelMedium)}}
+            }
+        }
+    }
 }

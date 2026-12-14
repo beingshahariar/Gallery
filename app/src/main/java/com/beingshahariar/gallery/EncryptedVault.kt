@@ -191,6 +191,8 @@ class EncryptedVault(private val context:Context){
         val meta=decode(file(id),id,output)
         VaultPhoto(meta.name,meta.mime,output.toByteArray())
     }
+    internal fun favoriteIds():Set<String> = context.getSharedPreferences("gallery",Context.MODE_PRIVATE).getStringSet("vaultFavorites",emptySet())?.toSet().orEmpty()
+    internal fun saveFavoriteIds(ids:Set<String>){context.getSharedPreferences("gallery",Context.MODE_PRIVATE).edit().putStringSet("vaultFavorites",ids.toSet()).apply()}
     internal fun layoutPreference():GalleryLayout=GalleryLayout.parse(context.getSharedPreferences("gallery",Context.MODE_PRIVATE).getString("vaultLayout","Grid"))
     internal fun saveLayoutPreference(layout:GalleryLayout){context.getSharedPreferences("gallery",Context.MODE_PRIVATE).edit().putString("vaultLayout",layout.name).apply()}
     internal suspend fun datedItems(ids:List<String>):List<VaultDatedItem> = withContext(Dispatchers.IO){
@@ -317,7 +319,7 @@ class EncryptedVault(private val context:Context){
             }
         }
     }
-    suspend fun export(id:String)=withContext(Dispatchers.IO){
+    suspend fun export(id:String):android.net.Uri=withContext(Dispatchers.IO){
         val source=file(id)
         val meta=DataInputStream(BufferedInputStream(FileInputStream(source))).use{input->
             if(input.readInt()==magic){
@@ -346,6 +348,7 @@ class EncryptedVault(private val context:Context){
             currentCoroutineContext().ensureActive()
             check(resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)>0){"Could not publish exported media"}
         }catch(e:Exception){resolver.delete(uri,null,null);throw e}
+        uri
     }
     /** Publish a verified public copy first, then remove the encrypted original. */
     suspend fun returnToGallery(id:String):Boolean {
