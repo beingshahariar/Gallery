@@ -50,10 +50,10 @@ internal fun videoTime(ms:Int):String{
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun GalleryZoomPhoto(item:MediaItem,modifier:Modifier=Modifier,onTap:()->Unit,onZoomChanged:(Boolean)->Unit){
+@Composable internal fun GalleryZoomPhoto(item:MediaItem,modifier:Modifier=Modifier,refreshKey:Int=0,onTap:()->Unit,onZoomChanged:(Boolean)->Unit){
     val context=LocalContext.current
     val currentTap by rememberUpdatedState(onTap)
-    val request=remember(item.uri){ImageRequest.Builder(context).data(item.uri).crossfade(120).build()}
+    val request=remember(item.uri,refreshKey){ImageRequest.Builder(context).data(item.uri).memoryCacheKey(item.key+":"+refreshKey).crossfade(120).build()}
     var zoom by remember(item.key){mutableFloatStateOf(1f)}
     var offset by remember(item.key){mutableStateOf(Offset.Zero)}
     var bounds by remember{mutableStateOf(androidx.compose.ui.unit.IntSize.Zero)}

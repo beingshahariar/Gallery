@@ -3,6 +3,8 @@ package com.beingshahariar.gallery
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -88,6 +90,7 @@ class MainActivity : FragmentActivity() {
     private var pendingSuccess: (() -> Unit)? = null
     private var pendingSuccessMessage = "Changes saved"
     private var pendingCancelMessage = "No media changes made"
+    private val externalEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { generation++ }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { generation++ }
     private val mediaAction = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
@@ -178,6 +181,29 @@ class MainActivity : FragmentActivity() {
             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         })
     }
+    /** Hand only the selected public media URI to the installed editor. Never export vault data. */
+    private fun editInGooglePhotos(item:MediaItem){
+        if(item.video)return
+        val mime=contentResolver.getType(item.uri)?.takeIf{it.startsWith("image/")}?: "image/*"
+        fun intent(action:String,pkg:String?=null)=Intent(action).apply{
+            setDataAndType(item.uri,mime)
+            clipData=ClipData.newUri(contentResolver,"Gallery photo",item.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if(pkg!=null)setPackage(pkg)
+        }
+        fun launch(request:Intent):Boolean=try{
+            externalEditor.launch(request);true
+        }catch(_:ActivityNotFoundException){false}catch(_:SecurityException){false}
+        val google="com.google.android.apps.photos"
+        if(launch(intent(Intent.ACTION_EDIT,google)))return
+        val other=intent(Intent.ACTION_EDIT)
+        if(other.resolveActivity(packageManager)!=null&&launch(Intent.createChooser(other,"Edit photo")))return
+        if(launch(intent(Intent.ACTION_VIEW,google))){
+            resultMessage="Google Photos opened. Tap Edit there."
+            return
+        }
+        resultMessage="No compatible photo editor installed. Install or enable Google Photos."
+    }
     private fun changeMedia(items: List<MediaItem>, operation: String, successMessage: String = "Changes saved", cancelMessage: String = "No media changes made", after: () -> Unit = {}) {
         if (items.isEmpty()) { after(); return }
         try {
@@ -247,7 +273,6 @@ class MainActivity : FragmentActivity() {
         var vaultTransferBusy by remember { mutableStateOf(false) }
         var vaultRefresh by remember { mutableIntStateOf(0) }
         var vaultTarget by remember { mutableStateOf<MediaItem?>(null) }
-        var editItem by remember { mutableStateOf<MediaItem?>(null) }
         val vault = remember { EncryptedVault(this@MainActivity) }
         var notice by remember { mutableStateOf("") }
         val scope = rememberCoroutineScope()
@@ -265,7 +290,6 @@ class MainActivity : FragmentActivity() {
         fun closeViewer(){if(!closingViewer&&!vaultTransferBusy){closingViewer=true}}
         fun back() {
             when {
-                editItem != null -> editItem=null
                 viewer.isNotEmpty() -> closeViewer()
                 selecting -> { selecting=false;selected=emptySet() }
                 screen.isNotEmpty() -> { navDirection=-1;if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++};screen=parent;parent="" }
@@ -388,10 +412,6 @@ class MainActivity : FragmentActivity() {
                         if(authMessage.isNotBlank()) Text(authMessage,Modifier.padding(16.dp))
                     }
                 }
-                return@GalleryExpressiveTheme
-            }
-            if(editItem != null) {
-                PhotoEditor(editItem!!, onBack={editItem=null}, onSaved={editItem=null;generation++;notice="Edited copy saved"})
                 return@GalleryExpressiveTheme
             }
             Box(Modifier.fillMaxSize()) {
@@ -570,7 +590,7 @@ class MainActivity : FragmentActivity() {
                             if(current.video){
                                 if(index==pager.settledPage)GalleryVideoPlayer(uri=current.uri,modifier=Modifier.fillMaxSize(),controls=chrome,controlsBottom=82.dp,onTap={chrome=!chrome},active=!closingViewer)
                                 else MediaThumbnail(current,Modifier.fillMaxSize())
-                            }else GalleryZoomPhoto(current,Modifier.fillMaxSize(),onTap={chrome=!chrome},onZoomChanged={zoomed->
+                            }else GalleryZoomPhoto(current,Modifier.fillMaxSize(),refreshKey=generation,onTap={chrome=!chrome},onZoomChanged={zoomed->
                                 if(index==pager.currentPage){if(zoomed)zoomedKey=current.key else if(zoomedKey==current.key)zoomedKey=null}
                             })
                         }
@@ -586,7 +606,7 @@ class MainActivity : FragmentActivity() {
                                     val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     startActivity(Intent.createChooser(send,"Share"))
                                 },Modifier.weight(1f))
-                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editItem=item},Modifier.weight(1f))
+                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f))
                                 ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),enabled=!vaultTransferBusy)
                                 ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f))
                                 if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{

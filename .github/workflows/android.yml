@@ -82,6 +82,7 @@ jobs:
           - Smart Organization reuses unchanged confident results, retries unclassified screenshots and retains manual corrections.
           - Files-inspired bottom confirmation sheets for Trash, Restore and permanent deletion, animated media removal/restore, and a full-width outlined Unlock button.
           - Large videos use native streaming playback; encrypted Vault video storage supports up to 4 GiB with authenticated block streaming.
+          - Edit opens the selected photo in Google Photos via Android ACTION_EDIT; compatible editors are available as fallback. Gallery refreshes local media on return. No duplicate in-app editor or extra editing dependency.
           - Official Material 3 Expressive theme with expressive motion, dynamic wallpaper colors, shared rounded shapes and typography, tonal navigation and collection surfaces, accessible controls across all Gallery screens.
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
