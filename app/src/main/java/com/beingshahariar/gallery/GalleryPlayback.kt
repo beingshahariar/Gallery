@@ -107,10 +107,12 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
     var error by remember(player){mutableStateOf("")}
     var surface by remember(player){mutableStateOf<Surface?>(null)}
     var released by remember(player){mutableStateOf(false)}
+    val owner=context as? LifecycleOwner
+    var foreground by remember(player){mutableStateOf(owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)?:true)}
     val shouldPlay by rememberUpdatedState(active)
     val currentTap by rememberUpdatedState(onTap)
     fun pause(){if(!released&&prepared){runCatching{player.pause()};playing=false}}
-    fun resume(){if(!released&&prepared&&shouldPlay){runCatching{player.start()}.onSuccess{playing=true}}}
+    fun resume(){if(!released&&prepared&&shouldPlay&&foreground){runCatching{player.start()}.onSuccess{playing=true}}}
     fun seek(ms:Int){if(!released&&prepared){val p=ms.coerceIn(0,duration);runCatching{player.seekTo(p.toLong(),MediaPlayer.SEEK_CLOSEST_SYNC)};position=p}}
     DisposableEffect(player){
         player.setOnPreparedListener{p->
@@ -123,8 +125,10 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
             if(source!=null)player.setDataSource(source)else if(uri!=null)player.setDataSource(context,uri)else error("No video source")
             player.prepareAsync()
         }catch(e:Exception){error=e.localizedMessage?:"Unable to open video"}
-        val owner=context as? LifecycleOwner
-        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP)pause()}
+        val observer=LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_RESUME)foreground=true
+            if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP){foreground=false;pause()}
+        }
         owner?.lifecycle?.addObserver(observer)
         onDispose{
             owner?.lifecycle?.removeObserver(observer)

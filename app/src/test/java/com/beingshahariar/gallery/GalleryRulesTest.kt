@@ -2,6 +2,14 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun layoutOverridesRemainIndependent(){
+        val choices=mapOf("Albums" to "List","SnapKit" to "Compact","Folder:external_primary:DCIM/Camera" to "Cards")
+        assertEquals("Grid",GalleryRules.layoutChoice("Grid",choices,"Photos"))
+        assertEquals("List",GalleryRules.layoutChoice("Grid",choices,"Albums"))
+        assertEquals("Compact",GalleryRules.layoutChoice("Cards",choices,"SnapKit"))
+        assertEquals("Cards",GalleryRules.layoutChoice("List",choices,"Folder:external_primary:DCIM/Camera"))
+        assertEquals("List",GalleryRules.layoutChoice("List",choices-"SnapKit","SnapKit"))
+    }
     @Test fun tabDirectionUsesActualEndpoints() {
         GalleryRules.tabs.forEachIndexed{a,from->GalleryRules.tabs.forEachIndexed{b,to->assertEquals(b.compareTo(a),GalleryRules.tabDirection(from,to))}}
         assertNull(GalleryRules.tabDirection("Folder:Camera","Photos"))

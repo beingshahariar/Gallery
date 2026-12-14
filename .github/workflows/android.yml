@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.16-debug
+          name: Gallery-v1.0.17-debug
           path: |
             app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -42,13 +42,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-16-release
+      group: gallery-v1-0-17-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.16-debug
+          name: Gallery-v1.0.17-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -56,22 +56,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.16"' app/build.gradle.kts
-          grep -Fq 'versionCode = 17' app/build.gradle.kts
-          if gh release view v1.0.16 >/dev/null 2>&1; then
-            echo 'v1.0.16 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.17"' app/build.gradle.kts
+          grep -Fq 'versionCode = 18' app/build.gradle.kts
+          if gh release view v1.0.17 >/dev/null 2>&1; then
+            echo 'v1.0.17 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-universal-debug.apk Gallery-v1.0.16.apk
-          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.16-arm64.apk
-          test -s Gallery-v1.0.16.apk
+          cp verified-apk/app-universal-debug.apk Gallery-v1.0.17.apk
+          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.17-arm64.apk
+          test -s Gallery-v1.0.17.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.16.apk
-          "$signer" verify --verbose --print-certs Gallery-v1.0.16-arm64.apk
-          sha256sum Gallery-v1.0.16.apk Gallery-v1.0.16-arm64.apk > Gallery-v1.0.16.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.17.apk
+          "$signer" verify --verbose --print-certs Gallery-v1.0.17-arm64.apk
+          sha256sum Gallery-v1.0.17.apk Gallery-v1.0.17-arm64.apk > Gallery-v1.0.17.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.16 — gallery organization and playback
+          ## Gallery v1.0.17 — gallery organization and playback
 
           - Photos are grouped by capture date, newest first, across the All, All Photos, Screenshots, Videos and Favorites filters.
           - Albums and Smart Collections share List, Grid, Cards and Compact layouts. Favorites and Camera lead Albums. Unsorted is hidden when empty.
@@ -93,9 +93,10 @@ jobs:
           - Restore the original app-wide Material background; use the full dynamic primary accent (not a muted tint) on the entire selected navigation tile and All Media / All Screenshots / Photos Summary cards, with contrasting onPrimary content. Inactive tabs and original canvas retain normal surfaces. Preserve rounded headers and existing features. Option A flat outline launcher icon: solid dark teal adaptive background, mint photo glyph, no white surround, Android 13+ monochrome layer. Custom timer validation and overflow-safe deadlines.
           - Unified root summary headers: title and item count on the left; Search, Trash and Layout on the right. Remove duplicate root app bars and collection layout controls. Keep detail headers inside the existing fixed-size navigation transitions and animate the full active navigation accent.
           - Single root layout picker in each accent summary header; no collection-section duplicate. Direction-aware synchronized tab transitions, including non-adjacent tabs; outgoing pages retain their own media instead of changing to the destination's list. Unit tests cover all tab directions. Existing selection, folder return and secure Vault motion preserved.
+          - Compact one-line photo/video/screenshot counts; fixed Albums and SnapKit summary cards and shortcuts with lazy scrolling collections. Independent persistent per-tab, folder and Vault layouts, global fallback and per-view reset. Collection renames preserve layout choices. Revision-aware thumbnails, cancellation-safe media refresh and foreground-gated playback.
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. New Vault imports: images 64 MiB, videos 512 MiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
-          gh release create v1.0.16 Gallery-v1.0.16.apk Gallery-v1.0.16-arm64.apk Gallery-v1.0.16.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.16' --latest --notes-file notes.md
-          gh release view v1.0.16 --json url,isDraft,assets
+          gh release create v1.0.17 Gallery-v1.0.17.apk Gallery-v1.0.17-arm64.apk Gallery-v1.0.17.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.17' --latest --notes-file notes.md
+          gh release view v1.0.17 --json url,isDraft,assets

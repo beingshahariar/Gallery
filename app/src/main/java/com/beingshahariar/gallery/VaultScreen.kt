@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
 @Composable internal fun VaultScreen(
     vault:EncryptedVault,media:List<MediaItem>,onNotice:(String)->Unit,onExport:()->Unit,
-    onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit
+    onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onDefaultLayout:()->Unit
 ){
     var ids by remember(refresh){mutableStateOf(vault.ids())}
     var privateFavorites by remember{mutableStateOf(vault.favoriteIds())}
@@ -121,7 +121,7 @@ import kotlinx.coroutines.launch
     Column(Modifier.fillMaxSize().padding(horizontal=8.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Button({chosen=emptySet();choosing=true},enabled=!disabled&&!selecting,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
-            LayoutPicker(layout,onLayout)
+            LayoutPicker(layout,onLayout,onDefaultLayout)
             IconToggleButton(favoritesOnly,{favoritesOnly=it},enabled=!disabled&&!selecting){Icon(if(favoritesOnly)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Private favorites")}
             IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
         }
