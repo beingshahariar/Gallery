@@ -2,6 +2,10 @@ package com.beingshahariar.gallery
 
 import android.content.ContentValues
 import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.NonCancellable
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -48,7 +52,10 @@ private data class VaultMetadata(val name:String,val mime:String)
 class EncryptedVault(private val context:Context){
     private val folder=File(context.noBackupFilesDir,"vault").apply{mkdirs()}
     private val maxImageBytes=64L*1024*1024
+    // Read existing imports up to the former limit; limit only new imports.
     private val maxBytes=4L*1024*1024*1024
+    private val previewMutex=Mutex()
+    companion object { const val VIDEO_IMPORT_LIMIT=512L*1024*1024 }
     private val blockSize=256*1024
     private val magic=0x47563032
     @Synchronized private fun key():SecretKey{
@@ -130,7 +137,7 @@ class EncryptedVault(private val context:Context){
     suspend fun import(item:MediaItem):String=withContext(Dispatchers.IO){
         val prefix=if(item.video)"video/" else "image/"
         val mime=context.contentResolver.getType(item.uri)?.takeIf{it.startsWith(prefix)}?:if(item.video)"video/mp4" else "image/jpeg"
-        val limit=if(item.video)maxBytes else maxImageBytes
+        val limit=if(item.video)VIDEO_IMPORT_LIMIT else maxImageBytes
         val name=item.name.substringAfterLast('/').substringAfterLast('\\').take(240).ifBlank{"Image"}
         val id=UUID.randomUUID().toString()
         val temp=File(folder,id+".tmp")
@@ -152,7 +159,7 @@ class EncryptedVault(private val context:Context){
                             if(n<0)break
                             if(n==0)continue
                             total+=n
-                            require(total<=limit){"Media exceeds vault size limit; original is kept"}
+                            require(total<=limit){if(item.video)"Video exceeds 512 MB; original is kept" else "Image exceeds 64 MB; original is kept"}
                             originalDigest.update(buffer,0,n)
                             writeBlock(out,secret,id,index++,buffer,n)
                         }
@@ -261,6 +268,33 @@ class EncryptedVault(private val context:Context){
             }
         }catch(e:Exception){input.close();throw e}
     }
+    /** Decrypted previews are memory-only, serialized to limit peak allocations. */
+    suspend fun imagePreview(id:String,maxSide:Int):Bitmap=previewMutex.withLock {
+        withContext(Dispatchers.IO){
+            val p=read(id)
+            try{
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeByteArray(p.bytes,0,p.bytes.size,bounds)
+                require(bounds.outWidth>0&&bounds.outHeight>0){"Unsupported image"}
+                var sample=1
+                while(maxOf(bounds.outWidth,bounds.outHeight)/sample>maxSide*2)sample*=2
+                BitmapFactory.decodeByteArray(p.bytes,0,p.bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Unable to decode image")
+            }finally{p.bytes.fill(0)}
+        }
+    }
+    suspend fun thumbnail(id:String,video:Boolean):Bitmap? {
+        if(!video)return imagePreview(id,192)
+        return previewMutex.withLock {
+            withContext(Dispatchers.IO){
+                val source=openVideo(id)
+                val retriever=MediaMetadataRetriever()
+                try{
+                    retriever.setDataSource(source)
+                    retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,256,256)
+                }finally{try{retriever.release()}finally{source.close()}}
+            }
+        }
+    }
     suspend fun export(id:String)=withContext(Dispatchers.IO){
         val source=file(id)
         val meta=DataInputStream(BufferedInputStream(FileInputStream(source))).use{input->
@@ -276,105 +310,26 @@ class EncryptedVault(private val context:Context){
         val collection=if(meta.mime.startsWith("video/"))MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri=resolver.insert(collection,values)?:error("Unable to create image")
         try{
-            resolver.openOutputStream(uri)?.use{decode(source,id,it)}?:error("Unable to write image")
+            val digest=MessageDigest.getInstance("SHA-256")
+            resolver.openOutputStream(uri,"w")?.use{output->
+                java.security.DigestOutputStream(output,digest).use{verified->decode(source,id,verified)}
+            }?:error("Unable to write public media")
+            val expected=digest.digest()
+            val actual=MessageDigest.getInstance("SHA-256")
+            resolver.openInputStream(uri)?.use{input->
+                val buf=ByteArray(blockSize)
+                try{while(true){currentCoroutineContext().ensureActive();val n=input.read(buf);if(n<0)break;if(n>0)actual.update(buf,0,n)}}finally{buf.fill(0)}
+            }?:error("Unable to verify public media")
+            check(MessageDigest.isEqual(expected,actual.digest())){"Public copy verification failed; private media retained"}
             currentCoroutineContext().ensureActive()
-            check(resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)>0){"Could not publish exported image"}
+            check(resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)>0){"Could not publish exported media"}
         }catch(e:Exception){resolver.delete(uri,null,null);throw e}
     }
-    suspend fun delete(id:String)=withContext(Dispatchers.IO){require(file(id).delete()){"Unable to delete encrypted image"}}
+    /** Publish a verified public copy first, then remove the encrypted original. */
+    suspend fun returnToGallery(id:String):Boolean {
+        export(id)
+        return withContext(Dispatchers.IO+NonCancellable){file(id).delete()}
+    }
+    suspend fun delete(id:String)=withContext(Dispatchers.IO){require(file(id).delete()){"Unable to delete private media"}}
 }
 
-@Composable fun VaultScreen(
-    vault:EncryptedVault,media:List<MediaItem>,onNotice:(String)->Unit,onExport:()->Unit,
-    onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit
-){
-    var ids by remember(refresh){mutableStateOf(vault.ids())}
-    var choosing by remember{mutableStateOf(false)}
-    var chosen by remember{mutableStateOf<Set<String>>(emptySet())}
-    var viewing by remember{mutableStateOf("")}
-    var deleting by remember{mutableStateOf("")}
-    var exporting by remember{mutableStateOf(false)}
-    var photo by remember{mutableStateOf<Bitmap?>(null)}
-    var videoSource by remember{mutableStateOf<MediaDataSource?>(null)}
-    var title by remember{mutableStateOf("")}
-    var busy by remember{mutableStateOf(false)}
-    var failure by remember{mutableStateOf("")}
-    val scope=rememberCoroutineScope()
-    val secure=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn)
-    fun report(e:Exception){failure=e.localizedMessage?:"Vault operation failed. Unlock again if authentication expired.";onNotice(failure)}
-    LaunchedEffect(viewing){
-        videoSource?.close();videoSource=null;photo=null;title="";failure=""
-        if(viewing.isNotBlank())try{
-            if(vault.isVideo(viewing)){title=vault.name(viewing);videoSource=vault.openVideo(viewing);return@LaunchedEffect}
-            val p=vault.read(viewing)
-            try{
-                title=p.name
-                photo=withContext(Dispatchers.Default){
-                    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                    BitmapFactory.decodeByteArray(p.bytes,0,p.bytes.size,bounds)
-                    var sample=1
-                    while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2048)sample*=2
-                    BitmapFactory.decodeByteArray(p.bytes,0,p.bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Unable to decode image preview")
-                }
-            }finally{p.bytes.fill(0)}
-        }catch(e:CancellationException){throw e}catch(e:Exception){report(e)}
-    }
-    DisposableEffect(Unit){onDispose{runCatching{videoSource?.close()}}}
-    Column(Modifier.fillMaxSize().galleryEntrance().padding(8.dp)){
-        Text("Private Vault",style=MaterialTheme.typography.headlineSmall)
-        Text("Encrypted on this device • AES-256-GCM",style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(vertical=4.dp))
-        Text("Copy keeps the original. Move encrypts and verifies media before Android asks to permanently remove the public original. Keep a separate backup; uninstalling Gallery can destroy the vault key. Images up to 64 MB; videos up to 4 GB.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=8.dp))
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button({choosing=true;chosen=emptySet()},enabled=!busy&&!transferBusy){Text("Add media")}
-            OutlinedButton(onReauthenticate,enabled=!busy&&!transferBusy){Text("Unlock again")}
-        }
-        if(busy||transferBusy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working with encrypted storage…",style=MaterialTheme.typography.bodySmall)}
-        if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        if(ids.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Text("No private media yet")}
-        else LazyColumn(Modifier.weight(1f)){
-            items(ids,key={it}){id->
-                var name by remember(id,refresh){mutableStateOf("Encrypted media")}
-                LaunchedEffect(id,refresh){try{name=vault.name(id)}catch(e:CancellationException){throw e}catch(_:Exception){}}
-                ListItem(headlineContent={Text(name,maxLines=1)},trailingContent={Row{
-                    TextButton({viewing=id},enabled=!busy&&!transferBusy){Text("View")}
-                    TextButton({deleting=id},enabled=!busy&&!transferBusy){Text("Delete")}
-                }})
-            }
-        }
-    }
-    if(choosing)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={choosing=false},properties=secure,title={Text("Select photos & videos")},text={
-        Column{
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Text(chosen.size.toString()+" / "+media.size+" selected",Modifier.weight(1f))
-                TextButton({chosen=if(chosen.size==media.size)emptySet()else media.map{it.key}.toSet()}){Text("Select all")}
-            }
-            if(media.isEmpty())Text("No accessible media. Check Gallery's media permission.")
-            else LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.height(330.dp),verticalArrangement=Arrangement.spacedBy(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                items(media,key={it.key}){item->
-                    val selected=item.key in chosen
-                    val interaction=remember{MutableInteractionSource()}
-                    Card(onClick={chosen=if(selected)chosen-item.key else chosen+item.key},modifier=Modifier.galleryPress(interaction),interactionSource=interaction){
-                        Box{
-                            MediaThumbnail(item,Modifier.fillMaxWidth().aspectRatio(1f))
-                            Checkbox(selected,{v->chosen=if(v)chosen+item.key else chosen-item.key},modifier=Modifier.align(Alignment.TopEnd))
-                        }
-                        Text(item.name,maxLines=1,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(4.dp))
-                    }
-                }
-            }
-            Text("Only media that Android permits Gallery to access are listed.",style=MaterialTheme.typography.bodySmall)
-        }
-    },confirmButton={TextButton(enabled=chosen.isNotEmpty(),onClick={val batch=media.filter{it.key in chosen};choosing=false;onImport(batch,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton(enabled=chosen.isNotEmpty(),onClick={val batch=media.filter{it.key in chosen};choosing=false;onImport(batch,false)}){Text("Copy")};TextButton({choosing=false}){Text("Cancel")}}})
-    if(viewing.isNotBlank())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={viewing="";photo=null},properties=secure,title={Text(title.ifBlank{"Encrypted media"})},text={
-        val bitmap=photo
-        val video=videoSource
-        if(video!=null)GalleryVideoPlayer(source=video,modifier=Modifier.fillMaxWidth().height(320.dp))
-        else if(bitmap!=null)Image(bitmap.asImageBitmap(),title,Modifier.fillMaxWidth().heightIn(max=360.dp),contentScale=ContentScale.Fit)
-        else Text(failure.ifBlank{"Decrypting media…"})
-    },confirmButton={TextButton(enabled=!busy&&(photo!=null||videoSource!=null),onClick={exporting=true}){Text("Export copy")}},dismissButton={TextButton({viewing="";photo=null}){Text("Close")}})
-    if(exporting)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={exporting=false},properties=secure,title={Text("Export public copy?")},text={Text("The exported media will be visible outside Private Vault. The encrypted copy stays protected.")},confirmButton={TextButton({
-        val id=viewing;exporting=false;busy=true
-        scope.launch{try{vault.export(id);onExport();onNotice("Public copy exported")}catch(e:CancellationException){throw e}catch(e:Exception){report(e)}finally{busy=false}}
-    }){Text("Export")}},dismissButton={TextButton({exporting=false}){Text("Cancel")}})
-    if(deleting.isNotBlank())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={deleting=""},properties=secure,title={Text("Permanently delete encrypted media?")},text={Text("This cannot be undone. Public copies, if any, are not affected.")},confirmButton={TextButton({val id=deleting;deleting="";scope.launch{try{vault.delete(id);ids=vault.ids()}catch(e:CancellationException){throw e}catch(e:Exception){report(e)}}}){Text("Delete")}},dismissButton={TextButton({deleting=""}){Text("Cancel")}})
-}

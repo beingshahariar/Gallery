@@ -1,0 +1,194 @@
+package com.beingshahariar.gallery
+
+import android.graphics.Bitmap
+import android.media.MediaDataSource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun VaultScreen(
+    vault:EncryptedVault,media:List<MediaItem>,onNotice:(String)->Unit,onExport:()->Unit,
+    onImport:(List<MediaItem>,Boolean)->Unit,refresh:Int,transferBusy:Boolean,onReauthenticate:()->Unit
+){
+    var ids by remember(refresh){mutableStateOf(vault.ids())}
+    var choosing by remember{mutableStateOf(false)}
+    var chosen by remember{mutableStateOf<Set<String>>(emptySet())}
+    var viewing by remember{mutableStateOf("")}
+    var action by remember{mutableStateOf("")}
+    var target by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    var failure by remember{mutableStateOf("")}
+    val scope=rememberCoroutineScope()
+    val disabled=busy||transferBusy
+    fun report(e:Exception){failure=e.localizedMessage?:"Could not open private media. Unlock again.";onNotice(failure)}
+    fun operate(returnMedia:Boolean){
+        val id=target;action="";busy=true
+        scope.launch{
+            try{
+                if(returnMedia){
+                    val removed=vault.returnToGallery(id)
+                    onExport()
+                    onNotice(if(removed)"Returned to Gallery" else "Public copy saved; private copy could not be removed")
+                }else{vault.delete(id);onNotice("Private media deleted")}
+                viewing="";ids=vault.ids();failure=""
+            }catch(e:CancellationException){throw e}catch(e:Exception){report(e)}
+            finally{busy=false}
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal=8.dp)){
+        Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Button({chosen=emptySet();choosing=true},enabled=!disabled,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
+            IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
+        }
+        if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
+        if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private media yet")}
+        else LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=6.dp)){
+            items(ids,key={it}){id->
+                VaultTile(vault,id,enabled=!disabled,onView={viewing=id;failure=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
+            }
+        }
+    }
+    if(choosing){
+        val state=rememberModalBottomSheetState(skipPartiallyExpanded=true)
+        var submitting by remember{mutableStateOf(false)}
+        fun finish(move:Boolean){if(!submitting&&chosen.isNotEmpty()){submitting=true;val batch=media.filter{it.key in chosen};scope.launch{state.hide();choosing=false;onImport(batch,move)}}}
+        ModalBottomSheet(onDismissRequest={if(!submitting)choosing=false},sheetState=state,shape=MaterialTheme.shapes.extraLarge){
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text("Add photos & videos",style=MaterialTheme.typography.headlineSmall)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text(chosen.size.toString()+" selected",Modifier.weight(1f))
+                    TextButton({chosen=if(chosen.size==media.size)emptySet()else media.map{it.key}.toSet()},enabled=!submitting){Text("Select all")}
+                }
+                Text("Videos up to 512 MB",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(media.isEmpty())Text("No accessible media")
+                else LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.fillMaxWidth().heightIn(min=160.dp,max=330.dp),verticalArrangement=Arrangement.spacedBy(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    items(media,key={it.key}){item->
+                        val selected=item.key in chosen
+                        Card(onClick={chosen=if(selected)chosen-item.key else chosen+item.key},enabled=!submitting){
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f)){
+                                MediaThumbnail(item,Modifier.fillMaxSize())
+                                SelectionBadge(selected,false,Modifier.fillMaxSize())
+                                if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.BottomStart).padding(4.dp),tint=Color.White)
+                            }
+                        }
+                    }
+                }
+                Button({finish(true)},enabled=chosen.isNotEmpty()&&!submitting,modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)){Text("Move to Vault")}
+                OutlinedButton({finish(false)},enabled=chosen.isNotEmpty()&&!submitting,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){Text("Copy to Vault")}
+                TextButton({choosing=false},enabled=!submitting,modifier=Modifier.align(Alignment.CenterHorizontally)){Text("Cancel")}
+            }
+        }
+    }
+    if(viewing.isNotBlank()){
+        val id=viewing
+        VaultFullViewer(vault,id,enabled=!disabled,onClose={if(!disabled)viewing=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"},onUnlock={viewing="";onReauthenticate()})
+    }
+    if(action.isNotBlank()){
+        val returning=action=="return"
+        MediaActionSheet(action=if(returning)MediaSheetAction.Restore else MediaSheetAction.Delete,count=1,onDismiss={action=""},onConfirm={operate(returning)},titleOverride=if(returning)"Return to Gallery?" else "Delete private media?",primaryOverride=if(returning)"Return to Gallery" else "Delete permanently",descriptionOverride=if(returning)"This file will be visible in Gallery again and removed from Private Vault after its public copy is verified." else "This private file will be permanently deleted. This cannot be undone.")
+    }
+}
+
+@Composable private fun VaultTile(vault:EncryptedVault,id:String,enabled:Boolean,onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
+    var thumb by remember(id){mutableStateOf<Bitmap?>(null)}
+    var title by remember(id){mutableStateOf("Private media")}
+    var video by remember(id){mutableStateOf(false)}
+    var failed by remember(id){mutableStateOf(false)}
+    var menu by remember{mutableStateOf(false)}
+    LaunchedEffect(id){
+        try{title=vault.name(id);video=vault.isVideo(id);thumb=vault.thumbnail(id,video)}
+        catch(e:CancellationException){throw e}catch(_:Exception){failed=true}
+    }
+    Card(onClick=onView,enabled=enabled){
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+            val bitmap=thumb
+            if(bitmap!=null)Image(bitmap.asImageBitmap(),title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            else Icon(if(video)Icons.Default.PlayCircle else if(failed)Icons.Default.Lock else Icons.Default.Image,null,Modifier.size(30.dp))
+            if(video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.BottomStart).padding(6.dp),tint=Color.White)
+            Box(Modifier.align(Alignment.TopEnd)){
+                IconButton({menu=true},enabled=enabled){Surface(color=Color.Black.copy(alpha=.54f),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(30.dp)){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Private media actions",tint=Color.White)}}}
+                DropdownMenu(menu,{menu=false}){
+                    DropdownMenuItem(text={Text("Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
+                    DropdownMenuItem(text={Text("Delete")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
+                }
+            }
+        }
+        Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun VaultFullViewer(vault:EncryptedVault,id:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,onUnlock:()->Unit){
+    var title by remember(id){mutableStateOf("Private media")}
+    var bitmap by remember(id){mutableStateOf<Bitmap?>(null)}
+    var source by remember(id){mutableStateOf<MediaDataSource?>(null)}
+    var failure by remember(id){mutableStateOf("")}
+    var chrome by remember(id){mutableStateOf(true)}
+    var zoom by remember(id){mutableFloatStateOf(1f)}
+    val zoomAnimated by animateFloatAsState(zoom,tween(130),label="privateZoom")
+    val transform=rememberTransformableState{scale,_,_->zoom=(zoom*scale).coerceIn(1f,4f)}
+    LaunchedEffect(id){
+        try{
+            title=vault.name(id)
+            if(vault.isVideo(id))source=vault.openVideo(id) else bitmap=vault.imagePreview(id,1440)
+        }catch(e:CancellationException){throw e}catch(e:Exception){failure=e.localizedMessage?:"Unable to open private media. Unlock again."}
+    }
+    val activeSource=source
+    DisposableEffect(activeSource){onDispose{runCatching{activeSource?.close()}}}
+    Dialog(onDismissRequest=onClose,properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn,usePlatformDefaultWidth=false)){
+        Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds(),contentAlignment=Alignment.Center){
+            val image=bitmap
+            if(activeSource!=null)GalleryVideoPlayer(source=activeSource,modifier=Modifier.fillMaxSize(),controls=chrome,controlsBottom=82.dp,onTap={chrome=!chrome},active=enabled)
+            else if(image!=null)Image(image.asImageBitmap(),title,Modifier.fillMaxSize().pointerInput(id){detectTapGestures(onTap={chrome=!chrome},onDoubleTap={zoom=if(zoom>1.1f)1f else 2.5f})}.transformable(transform).graphicsLayer{scaleX=zoomAnimated;scaleY=zoomAnimated},contentScale=ContentScale.Fit)
+            else if(failure.isNotBlank())Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(24.dp)){Text(failure,color=Color.White);TextButton(onUnlock){Text("Unlock again")}}
+            else CircularProgressIndicator()
+            VaultViewerChrome(visible=chrome||failure.isNotBlank(),title=title,enabled=enabled,onClose=onClose,onReturn=onReturn,onDelete=onDelete,modifier=Modifier.fillMaxSize())
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier){
+    Box(modifier){
+        AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220)),exit=fadeOut(tween(220))){
+            TopAppBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}},windowInsets=WindowInsets(0,0,0,0))
+        }
+        AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220)),exit=fadeOut(tween(220))){
+            Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(8.dp)){
+                Row(Modifier.padding(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilledTonalButton(onReturn,enabled=enabled,modifier=Modifier.weight(1f)){Icon(Icons.Default.Restore,null);Spacer(Modifier.width(6.dp));Text("Return")}
+                    Button(onDelete,enabled=enabled,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Icon(Icons.Default.DeleteOutline,null);Spacer(Modifier.width(6.dp));Text("Delete")}
+                }
+            }
+        }
+    }
+}

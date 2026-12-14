@@ -20,7 +20,7 @@ internal enum class MediaSheetAction { Trash, Restore, Delete }
 @Composable internal fun MediaActionSheet(
     action:MediaSheetAction,count:Int,onDismiss:()->Unit,onConfirm:()->Unit,
     hasTags:Boolean=false,alternativeLabel:String?=null,onAlternative:(()->Unit)?=null,
-    primaryOverride:String?=null,descriptionOverride:String?=null
+    primaryOverride:String?=null,descriptionOverride:String?=null,titleOverride:String?=null
 ){
     val state=rememberModalBottomSheetState(skipPartiallyExpanded=true)
     val scope=rememberCoroutineScope()
@@ -28,7 +28,7 @@ internal enum class MediaSheetAction { Trash, Restore, Delete }
     val progress=remember{Animatable(0f)}
     LaunchedEffect(Unit){progress.animateTo(1f,tween(430,easing=GalleryMotion.Ease))}
     val subject=if(hasTags){if(count==1)"item" else "items"}else{if(count==1)"file" else "files"}
-    val title=when(action){
+    val title=titleOverride?:when(action){
         MediaSheetAction.Trash->if(hasTags)"Move to Trash" else if(count==1)"File will move to Trash" else "Files will move to Trash"
         MediaSheetAction.Restore->"Restore from Trash?"
         MediaSheetAction.Delete->"Delete permanently?"
