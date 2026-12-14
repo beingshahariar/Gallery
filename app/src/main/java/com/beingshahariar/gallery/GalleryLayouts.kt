@@ -46,7 +46,7 @@ internal fun durationLabel(ms:Long):String{
     }
 }
 private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Icons.Default.ViewList;GalleryLayout.Grid->Icons.Default.GridView;GalleryLayout.Cards->Icons.Default.ViewAgenda;GalleryLayout.Compact->Icons.Default.Apps}
-@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onAction:((CollectionTile,String)->Unit)?=null,onOpen:(CollectionTile)->Unit){
+@Composable internal fun CollectionSection(title:String,layout:GalleryLayout,tiles:List<CollectionTile>,onAction:((CollectionTile,String)->Unit)?=null,onOpen:(CollectionTile)->Unit){
     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
         Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
     }

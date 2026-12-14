@@ -4,6 +4,11 @@ data class VisualLabel(val name: String, val confidence: Float)
 
 object GalleryRules {
     val tabs = listOf("Photos", "Albums", "SnapKit", "Settings")
+    /** Resolve direction from actual transition endpoints, including rapid/non-adjacent tab changes. */
+    fun tabDirection(from:String,to:String):Int? {
+        val a=tabs.indexOf(from); val b=tabs.indexOf(to)
+        return if(a<0||b<0)null else b.compareTo(a)
+    }
     val delays = listOf(0L, 10000L, 30000L, 60000L, 300000L, 900000L)
     fun shouldLock(enabled: Boolean, elapsed: Long, delay: Long) = enabled && elapsed >= delay
     private val categories = linkedMapOf(

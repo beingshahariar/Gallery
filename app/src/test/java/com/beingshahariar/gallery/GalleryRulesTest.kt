@@ -2,6 +2,11 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun tabDirectionUsesActualEndpoints() {
+        GalleryRules.tabs.forEachIndexed{a,from->GalleryRules.tabs.forEachIndexed{b,to->assertEquals(b.compareTo(a),GalleryRules.tabDirection(from,to))}}
+        assertNull(GalleryRules.tabDirection("Folder:Camera","Photos"))
+        assertNull(GalleryRules.tabDirection("SnapKit","Private Vault"))
+    }
     @Test fun lockTiming() {
         assertTrue(GalleryRules.shouldLock(true, 0, 0))
         assertFalse(GalleryRules.shouldLock(true, 9999, 10000))

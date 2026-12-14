@@ -482,8 +482,12 @@ class MainActivity : FragmentActivity() {
                     AnimatedContent(targetState=route,modifier=Modifier.weight(1f).fillMaxWidth(),transitionSpec={
                         if(initialState=="Private Vault"||targetState=="Private Vault") fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                         else {
-                            val direction=navDirection
-                            if(initialState !in tabs && targetState in tabs){
+                            val tabDirection=GalleryRules.tabDirection(initialState,targetState)
+                            val direction=tabDirection?:navDirection
+                            if(tabDirection!=null){
+                                // Synchronized horizontal motion in a fixed viewport, independent of click history.
+                                ((fadeIn(tween(300,easing=GalleryMotion.Ease))+slideInHorizontally(tween(GalleryMotion.Navigate,easing=GalleryMotion.Ease)){direction*it/10}) togetherWith (fadeOut(tween(240,easing=GalleryMotion.Ease))+slideOutHorizontally(tween(GalleryMotion.Navigate,easing=GalleryMotion.Ease)){-direction*it/10})).using(null)
+                            }else if(initialState !in tabs && targetState in tabs){
                                 // Folder-to-root uses a fixed-size crossfade; nav returns as an overlay, not a resize.
                                 (fadeIn(tween(300,easing=GalleryMotion.Ease)) togetherWith fadeOut(tween(220,easing=GalleryMotion.Ease))).using(null)
                             }else{
@@ -492,6 +496,7 @@ class MainActivity : FragmentActivity() {
                         }
                     },label="navigation") { page ->
                       pageState.SaveableStateProvider(page){
+                        val pageVisible=remember(page,media,trash,favorites,temporary,tags,smart,albums,ocr,filter,query){visibleFor(page)}
                         Column(Modifier.fillMaxSize().padding(bottom=if(page in tabs)88.dp else 0.dp)) {
                             // Keep page headers inside the fixed-size transition container.
                             // Summary cards are the only top bar on Photos, Albums and SnapKit.
@@ -520,7 +525,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(sharedLayout.title+" · applies across Gallery")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.15 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.16 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -538,7 +543,7 @@ class MainActivity : FragmentActivity() {
                                 "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Media",media.size,sharedLayout,{setSharedLayout(it)},onSearch={open("Search")},onTrash={open("Trash")}){open("All Media")}
                                     Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
-                                    CollectionSection("Albums",sharedLayout,{setSharedLayout(it)},albumTiles.map{tile->tile.copy(cover=media.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){tile->
+                                    CollectionSection("Albums",sharedLayout,albumTiles.map{tile->tile.copy(cover=media.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){tile->
                                         if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen=""}else open(tile.route)
                                     }
                                 }
@@ -600,7 +605,7 @@ class MainActivity : FragmentActivity() {
                                         if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Default.AutoAwesome,null)
                                         Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization",style=MaterialTheme.typography.labelLarge)
                                     }
-                                    CollectionSection("Smart Collections",sharedLayout,{setSharedLayout(it)},smartTiles.map{tile->tile.copy(cover=screenshots.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){open(it.route)}
+                                    CollectionSection("Smart Collections",sharedLayout,smartTiles.map{tile->tile.copy(cover=screenshots.firstOrNull{it.key in coverChoices[tile.key].orEmpty()}?:tile.cover)},onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){open(it.route)}
                                     if(unsortedCount>0)ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(unsortedCount.toString()+" screenshots")},leadingContent={Icon(Icons.Default.FolderOpen,null)},modifier=Modifier.galleryClickable{open("Unsorted")})
                                 }
                                 "Screenshot Tags" -> Column(Modifier.verticalScroll(rememberScrollState())){
@@ -621,7 +626,7 @@ class MainActivity : FragmentActivity() {
                                             trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
                                         }
                                     }
-                                    MediaGrid(visible,false,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key},favorites=favorites,trash=page=="Trash",layout=sharedLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->toggleFavorite(item) },selectionMode=selecting,selectionPadding=selectionPadding)
+                                    MediaGrid(pageVisible,false,if(page==route)selected else emptySet(),Modifier.weight(1f),onClick={item->if(page==route){if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,pageVisible)}},onLong={item->if(page==route){selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key}},favorites=favorites,trash=page=="Trash",layout=sharedLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->if(page==route)toggleFavorite(item) },selectionMode=selecting&&page==route,selectionPadding=if(page==route)selectionPadding else 0.dp)
                                 }
                             }
                         }
