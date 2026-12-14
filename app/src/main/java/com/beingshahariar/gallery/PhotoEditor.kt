@@ -111,13 +111,14 @@ private fun editRegion(b:Bitmap,tool:String,a:Offset,z:Offset,label:String):Bitm
                 try{
                     resolver.openOutputStream(uri)?.use{out->
                         if(pdf){
-                            PdfDocument().use{doc->
+                            val doc=PdfDocument()
+                            try{
                                 val scale=min(1f,1200f/max(image.width,image.height))
                                 val w=max(1,(image.width*scale).toInt());val h=max(1,(image.height*scale).toInt())
                                 val page=doc.startPage(PdfDocument.PageInfo.Builder(w,h,1).create())
                                 page.canvas.drawBitmap(image,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
                                 doc.finishPage(page);doc.writeTo(out)
-                            }
+                            } finally { doc.close() }
                         }else check(image.compress(Bitmap.CompressFormat.JPEG,quality.toInt(),out))
                     }?:error("Unable to write file")
                     resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)
