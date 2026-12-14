@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.*
@@ -48,4 +50,11 @@ internal fun Modifier.galleryEntrance(key: Any = Unit, duration: Int = GalleryMo
         alpha=.78f+.22f*p
         translationY=10.dp.toPx()*(1f-p)
     }
+}
+
+@Composable
+internal fun Modifier.galleryClickable(onClick:()->Unit):Modifier {
+    val interaction=remember{MutableInteractionSource()}
+    return galleryPress(interaction,pressedScale=.985f)
+        .clickable(interactionSource=interaction,indication=LocalIndication.current,onClick=onClick)
 }
