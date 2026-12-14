@@ -103,7 +103,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 }
 @Composable internal fun PhotosSummary(media:List<MediaItem>){
     val counts=remember(media){listOf(media.count{!it.video&&!it.screenshot},media.count{it.video},media.count{it.screenshot})}
-    Surface(color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onSurface,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Surface(color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
         Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null);Spacer(Modifier.width(10.dp));Text("All Media",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f));Text(media.size.toString()+" items",style=MaterialTheme.typography.labelLarge)}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){

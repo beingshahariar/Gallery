@@ -516,7 +516,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(sharedLayout.title+" · applies across Gallery")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.13 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.14 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -626,11 +626,11 @@ class MainActivity : FragmentActivity() {
                 }
                 // Independent overlay bars avoid resizing the outgoing/incoming page during navigation.
                 AnimatedVisibility(visible=screen.isBlank()&&!selecting,modifier=Modifier.align(Alignment.BottomCenter),enter=slideInVertically(tween(320,delayMillis=120,easing=GalleryMotion.Ease)){it}+fadeIn(tween(240,delayMillis=120)),exit=slideOutVertically(tween(230,easing=GalleryMotion.Ease)){it}+fadeOut(tween(180))){
-                    Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onSurface,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
+                    Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainer,contentColor=MaterialTheme.colorScheme.onSurface,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
                     NavigationBar(containerColor=Color.Transparent,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0)) {
                         tabs.forEachIndexed { i,t ->
                             val interaction=remember{MutableInteractionSource()}
-                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(galleryTileColor(selected=tab==t)),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=MaterialTheme.colorScheme.secondaryContainer,selectedTextColor=MaterialTheme.colorScheme.onSurface,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
+                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(if(tab==t)galleryTileColor() else Color.Transparent),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=Color.Transparent,selectedIconColor=MaterialTheme.colorScheme.onPrimary,selectedTextColor=MaterialTheme.colorScheme.onPrimary,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
                     }
@@ -800,7 +800,7 @@ class MainActivity : FragmentActivity() {
 }
 @Composable private fun Banner(name:String,count:Int,click:()->Unit){
     val interaction=remember{MutableInteractionSource()}
-    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.extraLarge,colors=CardDefaults.elevatedCardColors(containerColor=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onSurface)){
+    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.extraLarge,colors=CardDefaults.elevatedCardColors(containerColor=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary)){
         Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null,Modifier.size(40.dp));Spacer(Modifier.width(18.dp));Column{Text(name,style=MaterialTheme.typography.headlineSmall);Text(count.toString()+" items")}}
     }
 }

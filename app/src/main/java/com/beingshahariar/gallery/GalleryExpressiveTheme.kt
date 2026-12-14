@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,11 +34,8 @@ import androidx.compose.ui.unit.dp
     MaterialExpressiveTheme(colorScheme=colors,motionScheme=MotionScheme.expressive(),shapes=shapes,typography=typography,content=content)
 }
 
-/** Local wallpaper-derived tile tint: never modifies the app canvas or global scheme. */
-@Composable internal fun galleryTileColor(selected:Boolean=false):Color {
-    val scheme=MaterialTheme.colorScheme
-    return lerp(scheme.surfaceContainer,scheme.primaryContainer,if(selected).48f else .28f)
-}
+/** Full-strength wallpaper accent for selected navigation and summary cards only. */
+@Composable internal fun galleryTileColor():Color = MaterialTheme.colorScheme.primary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier){
