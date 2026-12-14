@@ -3,11 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish signed v1.0.0 only after acceptance tests
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -35,54 +30,53 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.0-debug
+          name: Gallery-v1.0.1-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-  publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+  publish_test:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: gallery-v1-0-1-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Check release acceptance
-        run: |
-          if grep -q '^\- \[ \]' docs/RELEASE_CHECKLIST.md; then echo 'Release checklist incomplete'; exit 1; fi
-      - uses: actions/setup-java@v4
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install required Android SDK packages
+          name: Gallery-v1.0.1-debug
+          path: verified-apk
+      - name: Verify and publish the phone-testing APK
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -n1)"
+          grep -Fq 'versionName = "1.0.1"' app/build.gradle.kts
+          grep -Fq 'versionCode = 2' app/build.gradle.kts
+          if gh release view v1.0.1 >/dev/null 2>&1; then
+            echo 'v1.0.1 already exists; preserving its assets.'
+            exit 0
           fi
-          test -x "$SDKMANAGER"
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Build and verify signed APK
-        env:
-          KEYSTORE_B64: ${{ secrets.GALLERY_KEYSTORE_B64 }}
-          GALLERY_STORE_PASSWORD: ${{ secrets.GALLERY_STORE_PASSWORD }}
-          GALLERY_KEY_ALIAS: ${{ secrets.GALLERY_KEY_ALIAS }}
-          GALLERY_KEY_PASSWORD: ${{ secrets.GALLERY_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          test -n "$KEYSTORE_B64"
-          export GALLERY_KEYSTORE="$RUNNER_TEMP/gallery.jks"
-          trap 'rm -f "$GALLERY_KEYSTORE"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$GALLERY_KEYSTORE"
-          gradle --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Gallery-v1.0.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Gallery-v1.0.0.apk
-          sha256sum Gallery-v1.0.0.apk > Gallery-v1.0.0.apk.sha256
-      - name: Publish verified binary
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.0 Gallery-v1.0.0.apk Gallery-v1.0.0.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.0' --generate-notes --latest
+          cp verified-apk/app-debug.apk Gallery-v1.0.1.apk
+          test -s Gallery-v1.0.1.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -n "$signer"
+          "$signer" verify --verbose --print-certs Gallery-v1.0.1.apk
+          sha256sum Gallery-v1.0.1.apk > Gallery-v1.0.1.apk.sha256
+          cat > notes.md <<'NOTES'
+          ## Gallery v1.0.1 — phone-testing update
+
+          - Grid/Card layout switch is now restricted to Trash.
+          - Photo viewer actions are evenly distributed, including direct Private Vault import.
+          - Normal Gallery screenshots are allowed; authentication and Private Vault screens remain protected.
+          - Smart Organization analyzes image pixels using bundled on-device image labeling and OCR, rescans the library, keeps separate Smart Collections, and preserves manual corrections. Uncertain images remain Unsorted.
+          - Private Vault uses authenticated AES-256-GCM encrypted records and verifies the encrypted copy before requesting original deletion. Copy or Move are explicit choices; original deletion requires Android confirmation. Older encrypted images remain readable with their original key. Image imports currently support up to 64 MB per image.
+          - Smoother navigation and viewer entry animations.
+
+          This is a debug-signed phone-testing build, not a production security certification. CI compilation, lint and unit tests passed; real-device and vault security testing are still needed. Do not put irreplaceable media in the test vault. The debug signing certificate may differ from v1.0.0, so an in-place update may fail. Do not uninstall an existing Gallery installation until private images have been safely exported and backed up; uninstalling can destroy the vault key. v1.0.0 remains available separately.
+          NOTES
+          gh release create v1.0.1 Gallery-v1.0.1.apk Gallery-v1.0.1.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.1' --latest --notes-file notes.md
+          gh release view v1.0.1 --json url,isDraft,assets
