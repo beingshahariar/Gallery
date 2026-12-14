@@ -48,7 +48,7 @@ private fun editRegion(b:Bitmap,tool:String,a:Offset,z:Offset,label:String):Bitm
     val right=ceil(max(a.x,z.x)).toInt().coerceIn(x+1,b.width)
     val bottom=ceil(max(a.y,z.y)).toInt().coerceIn(y+1,b.height)
     if(tool=="Crop") return Bitmap.createBitmap(b,x,y,right-x,bottom-y)
-    val out=b.copy(Bitmap.Config.ARGB_8888,true)
+    val out=b.copy(Bitmap.Config.ARGB_8888,true)?:error("Unable to copy bitmap")
     val canvas=BitmapCanvas(out)
     val stroke=max(4f,min(b.width,b.height)*.008f)
     val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.RED;strokeWidth=stroke;strokeCap=Paint.Cap.ROUND}
