@@ -66,6 +66,7 @@ class MainActivity : FragmentActivity() {
     private var authMessage by mutableStateOf("")
     private var prompting = false
     private var vaultUnlocked by mutableStateOf(false)
+    private var vaultScreenActive = false
     private var vaultEpoch by mutableIntStateOf(0)
     private var awayAt: Long? = null
     private var generation by mutableIntStateOf(0)
@@ -92,11 +93,12 @@ class MainActivity : FragmentActivity() {
     }
     override fun onStop() {
         super.onStop()
-        if (::repo.isInitialized && !prompting) {
-            awayAt = SystemClock.elapsedRealtime()
+        if (::repo.isInitialized) {
+            if (!prompting) awayAt = SystemClock.elapsedRealtime()
             vaultUnlocked = false
             vaultEpoch++
-            secureWindow()
+            // Do not clear the secure flag while the last private frame may still be visible.
+            if(vaultScreenActive || repo.prefs.getBoolean("lock",false)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
     override fun onStart() {
@@ -109,12 +111,17 @@ class MainActivity : FragmentActivity() {
             secureWindow()
             window.decorView.post { authenticate() }
         }
+        secureWindow()
         generation++
     }
+    override fun onResume(){
+        super.onResume()
+        if(::repo.isInitialized)secureWindow()
+    }
     private fun secureWindow() {
-        if (locked || vaultUnlocked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (locked || vaultUnlocked || vaultScreenActive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!repo.prefs.getBoolean("lock", false) && !vaultUnlocked && !locked)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!repo.prefs.getBoolean("lock", false) && !vaultUnlocked && !vaultScreenActive && !locked)
     }
     private fun authenticate(title: String = "Unlock to use Gallery", onSuccess: () -> Unit = { locked = false }) {
         if (prompting) return
@@ -140,6 +147,7 @@ class MainActivity : FragmentActivity() {
     }
     private fun openVault(onSuccess: () -> Unit) {
         authenticate("Unlock Private Vault") {
+            vaultScreenActive = true
             vaultUnlocked = true
             secureWindow()
             onSuccess()
@@ -191,6 +199,9 @@ class MainActivity : FragmentActivity() {
         var temporary by remember { mutableStateOf(repo.getSet("temporary")) }
         var tags by remember { mutableStateOf(repo.readMap("tags")) }
         var smart by remember { mutableStateOf(repo.readMap("smartCollections")) }
+        var smartOverrides by remember { mutableStateOf(repo.readMap("smartOverrides")) }
+        var smartAssign by remember { mutableStateOf(false) }
+        var smartName by remember { mutableStateOf("") }
         var albums by remember { mutableStateOf(repo.readMap("albums")) }
         var trashedTags by remember { mutableStateOf(repo.readMap("trashedTags")) }
         var ocr by remember { mutableStateOf(repo.readMap("ocr").mapValues { it.value.firstOrNull().orEmpty() }) }
@@ -230,7 +241,7 @@ class MainActivity : FragmentActivity() {
                 editItem != null -> editItem=null
                 viewer.isNotEmpty() -> viewer=emptyList()
                 selecting -> { selecting=false;selected=emptySet() }
-                screen.isNotEmpty() -> { if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++;secureWindow()};screen=parent;parent="" }
+                screen.isNotEmpty() -> { if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++};screen=parent;parent="" }
                 tab!=home -> tab=home
                 else -> moveTaskToBack(true)
             }
@@ -248,6 +259,7 @@ class MainActivity : FragmentActivity() {
                     val verified=mutableListOf<MediaItem>()
                     var failures=0
                     try {
+                        withTimeoutOrNull(2500L){while(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))delay(50)}
                         for(item in items.distinctBy{it.key}){
                             if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||locked)break
                             try{vault.import(item);verified.add(item)}
@@ -263,6 +275,7 @@ class MainActivity : FragmentActivity() {
                                     temporary=temporary-keys;repo.putSet("temporary",temporary)
                                     saveTags(tags.mapValues{(_,v)->v-keys})
                                     saveSmart(smart.mapValues{(_,v)->v-keys}.filterValues{it.isNotEmpty()})
+                                    smartOverrides=smartOverrides-keys;repo.writeMap("smartOverrides",smartOverrides)
                                     saveAlbums(albums.mapValues{(_,v)->v-keys})
                                     ocr=ocr-keys;repo.writeMap("ocr",ocr.mapValues{setOf(it.value)})
                                     viewer=emptyList()
@@ -296,6 +309,10 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(resultMessage) { if(resultMessage.isNotBlank()) { notice=resultMessage;resultMessage="" } }
         val screenshots=media.filter{it.screenshot}
         val route=screen.ifBlank{tab}
+        LaunchedEffect(route){
+            if(route=="Private Vault"){vaultScreenActive=true;secureWindow()}
+            else if(vaultScreenActive){vaultUnlocked=false;delay(150);vaultScreenActive=false;secureWindow()}
+        }
         fun visibleFor(route:String):List<MediaItem> = when {
             route=="Trash" -> trash
             route=="Album Favorites" -> media.filter{!it.screenshot && it.key in favorites}
@@ -467,7 +484,7 @@ class MainActivity : FragmentActivity() {
                                                         val extracted=try{recognizer.process(image).await().text.also{succeeded=true}}catch(e:CancellationException){throw e}catch(e:Exception){null}
                                                         val labels=try{labeler.process(image).await().map{VisualLabel(it.text,it.confidence)}.also{succeeded=true}}catch(e:CancellationException){throw e}catch(e:Exception){emptyList()}
                                                         if(extracted!=null)ocr=ocr+(item.key to extracted)
-                                                        val category=GalleryRules.classify(extracted.orEmpty(),labels)
+                                                        val category=smartOverrides[item.key]?.firstOrNull() ?: GalleryRules.classify(extracted.orEmpty(),labels)
                                                         if(category!=null){next.getOrPut(category){linkedSetOf()}.add(item.key);matched++}
                                                         else if(!succeeded){failed++;previous.filterValues{item.key in it}.keys.forEach{next.getOrPut(it){linkedSetOf()}.add(item.key)}}
                                                     }catch(e:CancellationException){throw e}catch(e:Exception){failed++;previous.filterValues{item.key in it}.keys.forEach{next.getOrPut(it){linkedSetOf()}.add(item.key)}}
@@ -503,6 +520,9 @@ class MainActivity : FragmentActivity() {
                                             trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
                                         }
                                     }
+                                    if(selecting && selected.isNotEmpty() && (page=="Unsorted"||page=="All Screenshots"||page.startsWith("Smart:"))){
+                                        OutlinedButton({smartName="";smartAssign=true},modifier=Modifier.fillMaxWidth()){Text("Move selected to Smart Collection")}
+                                    }
                                     if(selecting)Row(verticalAlignment=Alignment.CenterVertically){
                                         Text(selected.size.toString()+" selected",Modifier.weight(1f))
                                         TextButton({selected=(visible.map{it.key}+if(page=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()}){Text("All")}
@@ -517,6 +537,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             }
+            if(smartAssign)AlertDialog(onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
             if(create.isNotEmpty())AlertDialog(onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
             if(assign.isNotEmpty())AlertDialog(onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
             if(confirm.isNotEmpty()){
