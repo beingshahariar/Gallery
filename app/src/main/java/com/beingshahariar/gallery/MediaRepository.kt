@@ -9,8 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-data class MediaItem(val uri: Uri, val name: String, val folder: String, val video: Boolean, val date: Long, val expiry: Long, val modified: Long = 0L, val bytes: Long = 0L) {
+data class MediaItem(val uri: Uri, val name: String, val folder: String, val video: Boolean, val date: Long, val expiry: Long, val modified: Long = 0L, val bytes: Long = 0L, val folderPath: String = folder) {
     val key get() = uri.toString()
+    // Distinguish same-named folders across paths and storage volumes.
+    val folderKey get() = (uri.pathSegments.firstOrNull() ?: "external") + ":" + folderPath
     val screenshot get() = !video && (folder.contains("screenshot", true) || name.contains("screenshot", true))
 }
 class MediaRepository(private val context: Context) {
@@ -29,7 +31,7 @@ class MediaRepository(private val context: Context) {
                 val video = cursor.getInt(3) == 3
                 val volume = cursor.getString(6) ?: "external"
                 val base = if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume)
-                result.add(MediaItem(ContentUris.withAppendedId(base, cursor.getLong(0)), cursor.getString(1) ?: "Untitled", cursor.getString(2)?.trim('/')?.substringAfterLast('/') ?: "Other", video, cursor.getLong(7).takeIf { it > 0L }?.div(1000L) ?: cursor.getLong(4), cursor.getLong(5), cursor.getLong(8), cursor.getLong(9)))
+                result.add(MediaItem(ContentUris.withAppendedId(base, cursor.getLong(0)), cursor.getString(1) ?: "Untitled", cursor.getString(2)?.trim('/')?.substringAfterLast('/') ?: "Other", video, cursor.getLong(7).takeIf { it > 0L }?.div(1000L) ?: cursor.getLong(4), cursor.getLong(5), cursor.getLong(8), cursor.getLong(9), cursor.getString(2)?.trim('/') ?: "Other"))
             }
         }
         result.sortedByDescending { it.date }

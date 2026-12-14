@@ -387,9 +387,9 @@ class MainActivity : FragmentActivity() {
         val screenshots=remember(media){media.filter{it.screenshot}}
         val albumTiles=remember(media,favorites,albums){
             val favoriteMedia=media.filter{!it.screenshot&&it.key in favorites}
-            val folders=media.groupBy{it.folder}.entries.sortedWith(compareBy<Map.Entry<String,List<MediaItem>>>{if(it.key.equals("Camera",true))0 else 1}.thenByDescending{it.value.firstOrNull()?.date?:0L}.thenBy{it.key.lowercase()})
+            val folders=media.groupBy{it.folderKey}.entries.sortedWith(compareBy<Map.Entry<String,List<MediaItem>>>{if(it.value.firstOrNull()?.folder.equals("Camera",true))0 else 1}.thenByDescending{it.value.firstOrNull()?.date?:0L}.thenBy{it.key.lowercase()})
             listOf(CollectionTile("favorites","Favorites",favoriteMedia.size,favoriteMedia.firstOrNull(),"Album Favorites"))+
-                folders.map{(name,items)->CollectionTile("folder:"+name,name,items.size,items.firstOrNull(),if(items.all{it.screenshot})"SnapKit" else "Folder:"+name)}+
+                folders.map{(key,items)->CollectionTile("folder:"+key,items.first().folder,items.size,items.firstOrNull(),if(items.all{it.screenshot})"SnapKit" else "Folder:"+key)}+
                 albums.map{(name,ids)->val items=media.filter{it.key in ids};CollectionTile("custom:"+name,name,items.size,items.firstOrNull(),"Album:"+name)}
         }
         val smartTiles=remember(screenshots,smart){
@@ -414,7 +414,7 @@ class MainActivity : FragmentActivity() {
             route=="Search Text" -> screenshots.filter{ocr[it.key].orEmpty().contains(query,true)}
             route=="Search" -> media.filter{it.name.contains(query,true)||it.folder.contains(query,true)||ocr[it.key].orEmpty().contains(query,true)}
             route.startsWith("Tag:") -> screenshots.filter{it.key in tags[route.substringAfter(':')].orEmpty()}
-            route.startsWith("Folder:") -> media.filter{it.folder==route.substringAfter(':')}
+            route.startsWith("Folder:") -> media.filter{it.folderKey==route.substringAfter(':')}
             route.startsWith("Album:") -> media.filter{it.key in albums[route.substringAfter(':')].orEmpty()}
             route=="Photos" -> when(filter) {
                 "All Photos" -> media.filter{!it.screenshot&&!it.video}
@@ -443,7 +443,7 @@ class MainActivity : FragmentActivity() {
             }
             Box(Modifier.fillMaxSize()) {
             Scaffold(modifier=Modifier,topBar={
-                TopAppBar(title={Text(if(screen.isBlank())tab else screen.substringAfter(':'),style=MaterialTheme.typography.headlineSmall)},
+                TopAppBar(title={Text(if(screen.isBlank())tab else if(screen.startsWith("Folder:"))media.firstOrNull{it.folderKey==screen.substringAfter(':')}?.folder?:"Folder" else screen.substringAfter(':'),style=MaterialTheme.typography.headlineSmall)},
                     navigationIcon={if(screen.isNotBlank())IconButton({back()}){Icon(Icons.Default.ArrowBack,"Back")}},
                     actions={
                         if(route=="Screenshot Tags") IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
@@ -674,7 +674,7 @@ class MainActivity : FragmentActivity() {
                 val name=tile.title
                 val batch=when{
                     tile.key=="favorites"->media.filter{!it.screenshot&&it.key in favorites}
-                    tile.key.startsWith("folder:")->media.filter{it.folder==tile.key.substringAfter(':')}
+                    tile.key.startsWith("folder:")->media.filter{it.folderKey==tile.key.substringAfter(':')}
                     tile.key.startsWith("custom:")->media.filter{it.key in albums[name].orEmpty()}
                     tile.key.startsWith("smart:")->screenshots.filter{it.key in smart[name].orEmpty()}
                     tile.key.startsWith("tag:")->screenshots.filter{it.key in tags[name].orEmpty()}
