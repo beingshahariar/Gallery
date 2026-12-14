@@ -34,13 +34,15 @@ import androidx.compose.ui.unit.dp
     MaterialExpressiveTheme(colorScheme=colors,motionScheme=MotionScheme.expressive(),shapes=shapes,typography=typography,content=content)
 }
 
-/** Full-strength wallpaper accent for selected navigation and summary cards only. */
+/** Shared full-strength wallpaper accent for selected navigation, summaries and viewer chrome. */
 @Composable internal fun galleryTileColor():Color = MaterialTheme.colorScheme.primary
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier){
+@Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier,accent:Boolean=false){
+    val background=if(accent)galleryTileColor() else MaterialTheme.colorScheme.surfaceContainerHigh
+    val foreground=if(accent)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     TopAppBar(title=title,navigationIcon=navigationIcon,actions=actions,
         modifier=modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp).clip(MaterialTheme.shapes.extraLarge),
         windowInsets=WindowInsets(0,0,0,0),
-        colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,titleContentColor=MaterialTheme.colorScheme.onSurface,navigationIconContentColor=MaterialTheme.colorScheme.onSurface,actionIconContentColor=MaterialTheme.colorScheme.onSurface))
+        colors=TopAppBarDefaults.topAppBarColors(containerColor=background,titleContentColor=foreground,navigationIconContentColor=foreground,actionIconContentColor=foreground))
 }

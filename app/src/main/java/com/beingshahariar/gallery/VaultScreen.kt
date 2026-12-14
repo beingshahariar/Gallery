@@ -141,7 +141,7 @@ import kotlinx.coroutines.launch
             }
         }
         if(!inTrash)OutlinedButton({switchTrash(true)},enabled=!disabled&&!selecting,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text("Trash · "+trashIds.size+" items")}
-        else Text("Encrypted · Restore or delete manually",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=8.dp,bottom=8.dp))
+        else Text("Encrypted · Restore or delete manually",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(start=8.dp,end=8.dp,bottom=8.dp))
         if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
         if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text(if(inTrash)"Private Trash is empty" else "No private media yet")}
@@ -197,7 +197,6 @@ import kotlinx.coroutines.launch
         VaultFullViewer(vault,id,enabled=!disabled,onClose={if(!disabled)viewing=""},onReturn={target=id;action=if(inTrash)"restore" else "return"},onDelete={target=id;action=if(inTrash)"delete" else "trash"},inTrash=inTrash,onUnlock={viewing="";onReauthenticate()},favorite=id in privateFavorites,onFavorite={toggleFavorite(id)},onShare={target=id;action="share"},onEdit={target=id;action="edit"})
     }
     if(action.isNotBlank()){
-        val returning=action=="return"
         val external=action=="share"||action=="edit"
         if(external){
             val edit=action=="edit"
@@ -298,18 +297,18 @@ import kotlinx.coroutines.launch
 @Composable private fun VaultViewerChrome(visible:Boolean,title:String,enabled:Boolean,onClose:()->Unit,onReturn:()->Unit,onDelete:()->Unit,modifier:Modifier,favorite:Boolean,onFavorite:()->Unit,onShare:()->Unit,onEdit:()->Unit,isVideo:Boolean,ready:Boolean,inTrash:Boolean){
     Box(modifier){
         AnimatedVisibility(visible,Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){-it}){
-            GalleryTopBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}})
+            GalleryTopBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}},accent=true)
         }
         AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){it}){
-            Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(8.dp)){
+            Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.fillMaxWidth().padding(8.dp)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
                     if(!inTrash){
-                    ViewerAction(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",onFavorite,Modifier.weight(1f),enabled=enabled&&ready,active=favorite)
-                    ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),enabled=enabled&&ready)
-                    if(!isVideo)ViewerAction(Icons.Default.Edit,"Edit",onEdit,Modifier.weight(1f),enabled=enabled&&ready)
+                    ViewerAction(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",onFavorite,Modifier.weight(1f),accent=true,enabled=enabled&&ready,active=favorite)
+                    ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),accent=true,enabled=enabled&&ready)
+                    if(!isVideo)ViewerAction(Icons.Default.Edit,"Edit",onEdit,Modifier.weight(1f),accent=true,enabled=enabled&&ready)
                     }
-                    ViewerAction(Icons.Default.Restore,if(inTrash)"Restore" else "Return",onReturn,Modifier.weight(1f),enabled=enabled&&(ready||inTrash))
-                    ViewerAction(Icons.Default.DeleteOutline,if(inTrash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=enabled,destructive=true)
+                    ViewerAction(Icons.Default.Restore,if(inTrash)"Restore" else "Return",onReturn,Modifier.weight(1f),accent=true,enabled=enabled&&(ready||inTrash))
+                    ViewerAction(Icons.Default.DeleteOutline,if(inTrash)"Delete" else "Trash",onDelete,Modifier.weight(1f),accent=true,enabled=enabled,destructive=true)
                 }
             }
         }

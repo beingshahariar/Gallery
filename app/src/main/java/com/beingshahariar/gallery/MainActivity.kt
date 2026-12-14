@@ -687,20 +687,20 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){-it}){
-                        GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))})
+                        GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},accent=true)
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
-                        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
+                        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),active=item.key in favorites)
+                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),accent=true,active=item.key in favorites)
                                 ViewerAction(Icons.Default.Share,"Share",{
                                     val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     startActivity(Intent.createChooser(send,"Share"))
-                                },Modifier.weight(1f))
-                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f))
-                                ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),enabled=!vaultTransferBusy)
-                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),active=item.key in temporary)
-                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),destructive=true)
+                                },Modifier.weight(1f),accent=true)
+                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f),accent=true)
+                                ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),accent=true,enabled=!vaultTransferBusy)
+                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),accent=true,active=item.key in temporary)
+                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),accent=true,destructive=true)
                             }
                         }
                     }
@@ -903,9 +903,10 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@Composable internal fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false){
+@Composable internal fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false,accent:Boolean=false){
     val interaction=remember{MutableInteractionSource()}
-    val tint=if(!enabled)MaterialTheme.colorScheme.onSurface.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val foreground=if(accent)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val tint=if(!enabled)foreground.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive&&!accent)MaterialTheme.colorScheme.error else foreground
     Column(modifier.heightIn(min=76.dp).galleryPress(interaction,enabled,.92f).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=LocalIndication.current,onClick=onClick).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Surface(shape=MaterialTheme.shapes.extraLarge,color=if(active)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,modifier=Modifier.size(width=44.dp,height=36.dp)){
             Box(contentAlignment=Alignment.Center){Icon(icon,null,Modifier.size(23.dp),tint=tint)}
