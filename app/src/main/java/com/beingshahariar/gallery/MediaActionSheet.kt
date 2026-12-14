@@ -43,7 +43,7 @@ internal enum class MediaSheetAction { Trash, Restore, Delete }
         MediaSheetAction.Restore->"Restore "+count+" "+subject
         MediaSheetAction.Delete->"Delete "+count+" "+subject+" permanently"
     }
-    val icon=when(action){MediaSheetAction.Trash->Icons.Default.DeleteOutline;MediaSheetAction.Restore->Icons.Default.Restore;MediaSheetAction.Delete->Icons.Default.DeleteForever}
+    val icon=when(action){MediaSheetAction.Trash->Icons.Default.Delete;MediaSheetAction.Restore->Icons.Default.Restore;MediaSheetAction.Delete->Icons.Default.DeleteForever}
     fun finish(callback:()->Unit){if(!submitting){submitting=true;scope.launch{state.hide();callback()}}}
     ModalBottomSheet(onDismissRequest={if(!submitting)onDismiss()},sheetState=state,shape=MaterialTheme.shapes.extraLarge,containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,dragHandle={BottomSheetDefaults.DragHandle()}){
         Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).padding(bottom=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){

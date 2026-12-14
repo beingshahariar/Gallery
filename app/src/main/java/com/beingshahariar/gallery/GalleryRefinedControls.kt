@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
                 if(trash||privateMode)ViewerAction(Icons.Default.Restore,"Restore",onRestore,Modifier.weight(1f),enabled=visible&&displayCount>0,tonal=true)
                 ViewerAction(Icons.Default.SelectAll,"Select All",onAll,Modifier.weight(1f),enabled=visible,tonal=true)
                 if(onShare!=null)ViewerAction(Icons.Default.Share,"Share",onShare,Modifier.weight(1f),enabled=visible&&displayCount>0&&mediaActionsEnabled,tonal=true)
-                ViewerAction(Icons.Default.DeleteOutline,if(trash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=visible&&displayCount>0,destructive=true,tonal=true)
+                ViewerAction(Icons.Default.Delete,if(trash)"Delete" else "Trash",onDelete,Modifier.weight(1f),enabled=visible&&displayCount>0,destructive=true,tonal=true)
                 ViewerAction(Icons.Default.Close,"Cancel",onCancel,Modifier.weight(1f),enabled=visible,tonal=true)
             }
         }

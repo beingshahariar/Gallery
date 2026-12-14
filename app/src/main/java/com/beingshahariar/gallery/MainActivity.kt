@@ -521,7 +521,7 @@ class MainActivity : FragmentActivity() {
                                         if(page=="Screenshot Tags")IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
                                         if(page.startsWith("Tag:"))IconButton({confirm="tag"}){Icon(Icons.Default.Delete,"Delete tag")}
                                         if(page!="Search"&&page!="Private Vault")IconButton({open("Search",screen)}){Icon(Icons.Default.Search,"Search")}
-                                        if(page!="Trash"&&page!="Private Vault")IconButton({open("Trash",screen)}){Icon(Icons.Default.DeleteOutline,"Trash")}
+                                        if(page!="Trash"&&page!="Private Vault")IconButton({open("Trash",screen)}){Icon(Icons.Default.Delete,"Trash")}
                                         if(page=="Trash"||page.startsWith("Folder:")||page.startsWith("Album:")||page.startsWith("Smart:")||page.startsWith("Tag:")||page in listOf("All Media","All Screenshots","Album Favorites","Screenshot Favorites","Temporary","Unsorted"))LayoutPicker(pageLayout,{setPageLayout(page,it)},onDefault={resetPageLayout(page)})
                                     })
                             }
@@ -539,7 +539,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.23 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.24 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -742,7 +742,7 @@ class MainActivity : FragmentActivity() {
                                 if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f),tonal=true)
                                 ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),tonal=true,enabled=!vaultTransferBusy)
                                 if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),tonal=true,active=item.key in temporary)
-                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),tonal=true,destructive=true)
+                                ViewerAction(Icons.Default.Delete,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),tonal=true,destructive=true)
                             }
                         }
                     }
@@ -948,7 +948,7 @@ class MainActivity : FragmentActivity() {
                 DropdownMenuItem(text={Text("Delete permanently")},leadingIcon={Icon(Icons.Default.DeleteForever,null)},onClick={expanded=false;onAction("delete")})
             }else{
                 DropdownMenuItem(text={Text("Move to another folder")},leadingIcon={Icon(Icons.Default.DriveFileMove,null)},onClick={expanded=false;onAction("move")})
-                DropdownMenuItem(text={Text("Move to Trash")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={expanded=false;onAction("trash")})
+                DropdownMenuItem(text={Text("Move to Trash")},leadingIcon={Icon(Icons.Default.Delete,null)},onClick={expanded=false;onAction("trash")})
             }
         }
     }

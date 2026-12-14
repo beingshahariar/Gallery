@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.23-debug
+          name: Gallery-v1.0.24-debug
           path: |
             app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -42,13 +42,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-23-release
+      group: gallery-v1-0-24-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.23-debug
+          name: Gallery-v1.0.24-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -56,22 +56,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.23"' app/build.gradle.kts
-          grep -Fq 'versionCode = 24' app/build.gradle.kts
-          if gh release view v1.0.23 >/dev/null 2>&1; then
-            echo 'v1.0.23 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.24"' app/build.gradle.kts
+          grep -Fq 'versionCode = 25' app/build.gradle.kts
+          if gh release view v1.0.24 >/dev/null 2>&1; then
+            echo 'v1.0.24 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-universal-debug.apk Gallery-v1.0.23.apk
-          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.23-arm64.apk
-          test -s Gallery-v1.0.23.apk
+          cp verified-apk/app-universal-debug.apk Gallery-v1.0.24.apk
+          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.24-arm64.apk
+          test -s Gallery-v1.0.24.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.23.apk
-          "$signer" verify --verbose --print-certs Gallery-v1.0.23-arm64.apk
-          sha256sum Gallery-v1.0.23.apk Gallery-v1.0.23-arm64.apk > Gallery-v1.0.23.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.24.apk
+          "$signer" verify --verbose --print-certs Gallery-v1.0.24-arm64.apk
+          sha256sum Gallery-v1.0.24.apk Gallery-v1.0.24-arm64.apk > Gallery-v1.0.24.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.23 — gallery organization and playback
+          ## Gallery v1.0.24 — gallery organization and playback
 
           - Photos are grouped by capture date, newest first, across the All, All Photos, Screenshots, Videos and Favorites filters.
           - Albums and Smart Collections share List, Grid, Cards and Compact layouts. Favorites and Camera lead Albums. Unsorted is hidden when empty.
@@ -101,9 +101,10 @@ jobs:
           - Approved final header icons and labels (All Media, Albums, SnapKit), compact inline counts, consistent root dynamic accent pair across viewer and selection toolbar. Selection actions ordered Move, Select All, Share, Trash, Cancel for public media; Restore/Delete retained for Trash. Native multi-media sharing with read grants and explicit private-copy confirmation. MIME regression tests added.
           - Photos filter motion now matches directional main-tab transitions. Fixed clipped media viewport below static summary and filter chips; independent saved scroll state per filter, outgoing content retains its own membership, outgoing media actions disabled, no staggered per-item fades in Photos. Switching filters clears selection to prevent hidden selections. Regression tests cover every filter direction and media membership.
           - Approved tonal toolbar color refinement: Private Trash shortcut, public/private media viewer filename and action bars, public multi-select, Private Vault selection, public Trash and Private Trash selection all use the same root secondaryContainer/onSecondaryContainer color pair. Primary accent summaries and active navigation, existing button order, security, motion and layouts remain unchanged. No hardcoded wallpaper color.
+          - Replace outline Trash icons with the approved solid Material Delete glyph in summaries, navigation to Trash, public/private media viewers, selection toolbars, media and collection menus, Private Trash shortcut and Trash confirmation sheets. Existing DeleteForever warnings, confirmation, tint, layout, motion and behavior remain unchanged.
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. New Vault imports: images 64 MiB, videos 512 MiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
-          gh release create v1.0.23 Gallery-v1.0.23.apk Gallery-v1.0.23-arm64.apk Gallery-v1.0.23.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.23' --latest --notes-file notes.md
-          gh release view v1.0.23 --json url,isDraft,assets
+          gh release create v1.0.24 Gallery-v1.0.24.apk Gallery-v1.0.24-arm64.apk Gallery-v1.0.24.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.24' --latest --notes-file notes.md
+          gh release view v1.0.24 --json url,isDraft,assets

@@ -166,7 +166,7 @@ import kotlinx.coroutines.launch
                 IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
             }
         }
-        if(!inTrash)OutlinedButton({switchTrash(true)},enabled=!disabled&&!selecting,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(containerColor=galleryActionColor(),contentColor=galleryActionContentColor())){Icon(Icons.Default.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text("Trash · "+trashIds.size+" items")}
+        if(!inTrash)OutlinedButton({switchTrash(true)},enabled=!disabled&&!selecting,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(containerColor=galleryActionColor(),contentColor=galleryActionContentColor())){Icon(Icons.Default.Delete,null);Spacer(Modifier.width(8.dp));Text("Trash · "+trashIds.size+" items")}
         else Text("Encrypted · Restore or delete manually",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(start=8.dp,end=8.dp,bottom=8.dp))
         if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
         if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
@@ -265,7 +265,7 @@ import kotlinx.coroutines.launch
             IconButton({menu=true},enabled=enabled){Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(30.dp)){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.MoreVert,"Private media actions")}}}
             DropdownMenu(menu,{menu=false}){
                 DropdownMenuItem(text={Text(if(inTrash)"Restore to Vault" else "Return to Gallery")},leadingIcon={Icon(Icons.Default.Restore,null)},onClick={menu=false;onReturn()})
-                DropdownMenuItem(text={Text(if(inTrash)"Delete permanently" else "Move to Trash")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;onDelete()})
+                DropdownMenuItem(text={Text(if(inTrash)"Delete permanently" else "Move to Trash")},leadingIcon={Icon(Icons.Default.Delete,null)},onClick={menu=false;onDelete()})
             }
         }
     }
@@ -336,7 +336,7 @@ import kotlinx.coroutines.launch
                     if(!isVideo)ViewerAction(Icons.Default.Edit,"Edit",onEdit,Modifier.weight(1f),tonal=true,enabled=enabled&&ready)
                     }
                     ViewerAction(Icons.Default.Restore,if(inTrash)"Restore" else "Return",onReturn,Modifier.weight(1f),tonal=true,enabled=enabled&&(ready||inTrash))
-                    ViewerAction(Icons.Default.DeleteOutline,if(inTrash)"Delete" else "Trash",onDelete,Modifier.weight(1f),tonal=true,enabled=enabled,destructive=true)
+                    ViewerAction(Icons.Default.Delete,if(inTrash)"Delete" else "Trash",onDelete,Modifier.weight(1f),tonal=true,enabled=enabled,destructive=true)
                 }
             }
         }

@@ -110,7 +110,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
     Box{
         IconButton({expanded=true},modifier=Modifier.size(40.dp)){Icon(Icons.Default.MoreVert,"Collection options",Modifier.size(20.dp))}
         DropdownMenu(expanded,{expanded=false}){
-            val entries= listOf(Triple("select","Select all",Icons.Default.SelectAll),Triple("rename","Rename",Icons.Default.Edit),Triple("cover","Change cover",Icons.Default.Image),Triple("details","Details",Icons.Default.Info),Triple("move","Move to another folder",Icons.Default.DriveFileMove),Triple("trash","Move to Trash",Icons.Default.DeleteOutline))
+            val entries= listOf(Triple("select","Select all",Icons.Default.SelectAll),Triple("rename","Rename",Icons.Default.Edit),Triple("cover","Change cover",Icons.Default.Image),Triple("details","Details",Icons.Default.Info),Triple("move","Move to another folder",Icons.Default.DriveFileMove),Triple("trash","Move to Trash",Icons.Default.Delete))
             entries.filter{it.first!="rename"||allowRename}.forEach{(action,label,icon)->DropdownMenuItem(text={Text(label)},leadingIcon={Icon(icon,null)},onClick={expanded=false;onAction(action)})}
         }
     }
@@ -129,7 +129,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
             },style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
         IconButton(onSearch){Icon(Icons.Default.Search,"Search")}
-        IconButton(onTrash){Icon(Icons.Default.DeleteOutline,"Trash")}
+        IconButton(onTrash){Icon(Icons.Default.Delete,"Trash")}
         LayoutPicker(layout,onLayout,onDefaultLayout)
     }
 }
