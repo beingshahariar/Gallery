@@ -105,7 +105,7 @@ import kotlinx.coroutines.launch
                 }
                 Button({finish(true)},enabled=chosen.isNotEmpty()&&!submitting,modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)){Text("Move to Vault")}
                 OutlinedButton({finish(false)},enabled=chosen.isNotEmpty()&&!submitting,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){Text("Copy to Vault")}
-                TextButton({choosing=false},enabled=!submitting,modifier=Modifier.align(Alignment.CenterHorizontally)){Text("Cancel")}
+                TextButton({if(!submitting){submitting=true;scope.launch{state.hide();choosing=false}}},enabled=!submitting,modifier=Modifier.align(Alignment.CenterHorizontally)){Text("Cancel")}
             }
         }
     }

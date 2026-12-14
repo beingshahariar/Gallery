@@ -741,8 +741,8 @@ class MainActivity : FragmentActivity() {
                         Box(m){
                             MediaThumbnail(item,Modifier.fillMaxSize())
                             if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
-                            if(onFavorite!=null&&!trash)FavoriteThumbnailButton(visible=!selectionMode,checked=item.key in favorites,onToggle={onFavorite(item)},modifier=Modifier.align(Alignment.TopEnd))
-                            else AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.TopEnd).padding(6.dp))
+                            if(onFavorite!=null&&!trash)FavoriteThumbnailButton(visible=!selectionMode,checked=item.key in favorites,onToggle={onFavorite(item)},modifier=Modifier.align(Alignment.BottomEnd))
+                            else AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.BottomEnd).padding(6.dp))
                             SelectionBadge(selectedNow,trash,Modifier.fillMaxSize())
                         }
                     }
