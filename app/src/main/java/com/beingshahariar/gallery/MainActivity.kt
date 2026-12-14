@@ -348,7 +348,7 @@ class MainActivity : FragmentActivity() {
         }
         val unsortedCount=remember(screenshots,smart){val classified=smart.values.flatten().toHashSet();screenshots.count{it.key !in classified}}
         val route=screen.ifBlank{tab}
-        LaunchedEffect(route,viewer.isNotEmpty()){if(route=="Temporary"||viewer.isNotEmpty())while(true){clock=System.currentTimeMillis();delay(1000)}}
+        LaunchedEffect(route,tempTarget){if(route=="Temporary"||tempTarget!=null)while(true){clock=System.currentTimeMillis();delay(1000)}}
         LaunchedEffect(route){
             if(route=="Private Vault"){vaultScreenActive=true;secureWindow()}
             else if(vaultScreenActive){vaultUnlocked=false;delay(150);vaultScreenActive=false;secureWindow()}
@@ -394,53 +394,8 @@ class MainActivity : FragmentActivity() {
                 PhotoEditor(editItem!!, onBack={editItem=null}, onSaved={editItem=null;generation++;notice="Edited copy saved"})
                 return@MaterialTheme
             }
-            if(viewer.isNotEmpty()) {
-                val list=viewer
-                val pager=rememberPagerState(initialPage=initial.coerceIn(0,list.lastIndex),pageCount={list.size})
-                val item=list[pager.currentPage]
-                LaunchedEffect(pager.settledPage){initial=pager.settledPage}
-                val viewerProgress=remember{Animatable(0f)}
-                LaunchedEffect(closingViewer){
-                    viewerProgress.animateTo(if(closingViewer)0f else 1f,tween(if(closingViewer)GalleryMotion.Exit else GalleryMotion.Viewer,easing=if(closingViewer)GalleryMotion.ExitEase else GalleryMotion.Ease))
-                    if(closingViewer){viewer=emptyList();closingViewer=false}
-                }
-                Scaffold(modifier=Modifier.graphicsLayer{alpha=.8f+.2f*viewerProgress.value;translationY=12.dp.toPx()*(1f-viewerProgress.value)},topBar={TopAppBar(title={AnimatedContent(item.name,transitionSpec={fadeIn(tween(180)) togetherWith fadeOut(tween(120))},label="photoTitle"){name->Text(name,maxLines=1)}},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size)})},bottomBar={
-                    BottomAppBar(contentPadding=PaddingValues(horizontal=4.dp)){
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                            ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f))
-                            ViewerAction(Icons.Default.Share,"Share",{
-                                val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                startActivity(Intent.createChooser(send,"Share"))
-                            },Modifier.weight(1f))
-                            if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editItem=item},Modifier.weight(1f))
-                            if(!item.video)ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),enabled=!vaultTransferBusy)
-                            ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f))
-                            if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{
-                                temporary=if(item.key in temporary)temporary-item.key else temporary+item.key
-                                repo.putSet("temporary",temporary)
-                                notice=if(item.key in temporary)"Marked temporary" else "Removed from temporary"
-                            },Modifier.weight(1f))
-                        }
-                    }
-                }) { padding ->
-                    HorizontalPager(state=pager,beyondViewportPageCount=1,key={list[it].key},userScrollEnabled=!closingViewer&&!vaultTransferBusy,modifier=Modifier.padding(padding).fillMaxSize().background(Color.Black)) { index ->
-                        val current=list[index]
-                        if(current.video && index==pager.currentPage) {
-                            AndroidView(factory={context->VideoView(context).apply{setVideoURI(current.uri);setOnPreparedListener{start()};setOnClickListener{if(isPlaying)pause() else start()}}},modifier=Modifier.fillMaxSize(),update={})
-                        } else if(!current.video) {
-                            val context=LocalContext.current
-                            val request=remember(current.uri){ImageRequest.Builder(context).data(current.uri).crossfade(140).build()}
-                            AsyncImage(request,current.name,Modifier.fillMaxSize().graphicsLayer{val scale=.94f+.06f*viewerProgress.value;scaleX=scale;scaleY=scale},contentScale=ContentScale.Fit)
-                        }
-                    }
-                    Box(Modifier.padding(padding).fillMaxSize(),contentAlignment=Alignment.BottomCenter){GalleryNotice(notice)}
-                }
-                if(confirm=="viewerTrash") AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text("Move photo to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
-                if(vaultTransferBusy)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={},title={Text("Encrypting image")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
-                vaultTarget?.let{target->AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The image is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
-                return@MaterialTheme
-            }
-            Scaffold(modifier=if(route=="Private Vault")Modifier else Modifier.galleryEntrance(),topBar={
+            Box(Modifier.fillMaxSize()) {
+            Scaffold(modifier=Modifier,topBar={
                 TopAppBar(title={Text(if(screen.isBlank())tab else screen.substringAfter(':'))},
                     navigationIcon={if(screen.isNotBlank())IconButton({back()}){Icon(Icons.Default.ArrowBack,"Back")}},
                     actions={
@@ -598,6 +553,68 @@ class MainActivity : FragmentActivity() {
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp)){GalleryNotice(notice)}
                 }
             }
+            if(viewer.isNotEmpty()) {
+                val list=viewer
+                val pager=rememberPagerState(initialPage=initial.coerceIn(0,list.lastIndex),pageCount={list.size})
+                val item=list[pager.currentPage]
+                LaunchedEffect(pager.settledPage){initial=pager.settledPage;zoomedKey=null}
+                val viewerProgress=remember{Animatable(0f)}
+                LaunchedEffect(closingViewer){
+                    viewerProgress.animateTo(if(closingViewer)0f else 1f,tween(if(closingViewer)300 else 380,easing=GalleryMotion.Ease))
+                    if(closingViewer){viewer=emptyList();closingViewer=false;zoomedKey=null}
+                }
+                Box(Modifier.fillMaxSize().graphicsLayer{alpha=viewerProgress.value}.background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)){
+                    HorizontalPager(state=pager,beyondViewportPageCount=1,key={list[it].key},userScrollEnabled=!closingViewer&&!vaultTransferBusy&&zoomedKey!=item.key,modifier=Modifier.fillMaxSize()) { index ->
+                        val current=list[index]
+                        Box(Modifier.fillMaxSize().graphicsLayer{val scale=.86f+.14f*viewerProgress.value;scaleX=scale;scaleY=scale}){
+                            if(current.video){
+                                if(index==pager.settledPage)GalleryVideoPlayer(uri=current.uri,modifier=Modifier.fillMaxSize(),controls=chrome,controlsBottom=82.dp,onTap={chrome=!chrome},active=!closingViewer)
+                                else MediaThumbnail(current,Modifier.fillMaxSize())
+                            }else GalleryZoomPhoto(current,Modifier.fillMaxSize(),onTap={chrome=!chrome},onZoomChanged={zoomed->
+                                if(index==pager.currentPage){if(zoomed)zoomedKey=current.key else if(zoomedKey==current.key)zoomedKey=null}
+                            })
+                        }
+                    }
+                    AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){-it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){-it}){
+                        TopAppBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},windowInsets=WindowInsets(0,0,0,0),colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface.copy(alpha=.94f)))
+                    }
+                    AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
+                        BottomAppBar(contentPadding=PaddingValues(horizontal=4.dp),windowInsets=WindowInsets(0,0,0,0)){
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f))
+                                ViewerAction(Icons.Default.Share,"Share",{
+                                    val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    startActivity(Intent.createChooser(send,"Share"))
+                                },Modifier.weight(1f))
+                                if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editItem=item},Modifier.weight(1f))
+                                ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),enabled=!vaultTransferBusy)
+                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f))
+                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{
+                                    tempDuration=3600000L
+                                    tempTarget=item
+                                },Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom=if(chrome)88.dp else 12.dp)){GalleryNotice(notice)}
+                }
+                if(confirm=="viewerTrash") AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text("Move media to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
+                if(vaultTransferBusy)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={},title={Text("Encrypting media")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
+                vaultTarget?.let{target->AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The selected media is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
+
+                tempTarget?.let{target->
+                    val choices=listOf("30 seconds" to 30000L,"1 minute" to 60000L,"5 minutes" to 300000L,"30 minutes" to 1800000L,"1 hour" to 3600000L,"6 hours" to 21600000L,"1 day" to 86400000L,"3 days" to 259200000L,"7 days" to 604800000L)
+                    AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={tempTarget=null},title={Text("Mark temporary")},text={
+                        Column(Modifier.heightIn(max=370.dp).verticalScroll(rememberScrollState())){
+                            Text("Choose how long to keep this screenshot. When the time ends it will be marked expired for review, not deleted automatically.")
+                            deadlines[target.key]?.let{until->Text(durationLabel(until-clock),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(top=8.dp))}
+                            choices.forEach{(label,ms)->Row(Modifier.fillMaxWidth().galleryClickable{tempDuration=ms},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=tempDuration==ms,onClick={tempDuration=ms});Text(label)}}
+                        }
+                    },confirmButton={TextButton({temporary=temporary+target.key;deadlines=deadlines+(target.key to (System.currentTimeMillis()+tempDuration));saveTemporary();tempTarget=null;notice="Temporary timer set"}){Text("Mark temporary")}},dismissButton={Row{if(target.key in temporary)TextButton({temporary=temporary-target.key;deadlines=deadlines-target.key;saveTemporary();tempTarget=null;notice="Temporary mark removed"}){Text("Remove")};TextButton({tempTarget=null}){Text("Cancel")}}})
+                }
+            }
+            }
+            if(viewer.isNotEmpty())return@MaterialTheme
             if(smartAssign)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
             if(create.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
             if(assign.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
