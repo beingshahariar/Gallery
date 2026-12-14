@@ -4,6 +4,18 @@ data class VisualLabel(val name: String, val confidence: Float)
 
 object GalleryRules {
     val tabs = listOf("Photos", "Albums", "SnapKit", "Settings")
+    val photoFilters=listOf("All","All Photos","Screenshots","Videos","Favorites")
+    fun photoFilterDirection(from:String,to:String):Int {
+        val a=photoFilters.indexOf(from);val b=photoFilters.indexOf(to)
+        return if(a<0||b<0)0 else b.compareTo(a)
+    }
+    fun photoFilterMatches(filter:String,video:Boolean,screenshot:Boolean,favorite:Boolean):Boolean=when(filter){
+        "All Photos"->!video&&!screenshot
+        "Screenshots"->screenshot&&!video
+        "Videos"->video
+        "Favorites"->favorite&&!screenshot
+        else->true
+    }
     /** Resolve direction from actual transition endpoints, including rapid/non-adjacent tab changes. */
     fun tabDirection(from:String,to:String):Int? {
         val a=tabs.indexOf(from); val b=tabs.indexOf(to)

@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -452,7 +453,7 @@ class MainActivity : FragmentActivity() {
             if(route=="Private Vault"){vaultScreenActive=true;secureWindow()}
             else if(vaultScreenActive){vaultUnlocked=false;delay(GalleryMotion.Navigate.toLong()+100L);vaultScreenActive=false;secureWindow()}
         }
-        fun visibleFor(route:String):List<MediaItem> = when {
+        fun visibleFor(route:String,photoFilter:String=filter):List<MediaItem> = when {
             route=="Trash" -> trash
             route=="Album Favorites" -> media.filter{!it.screenshot && it.key in favorites}
             route=="Screenshot Favorites" -> screenshots.filter{it.key in favorites}
@@ -465,12 +466,8 @@ class MainActivity : FragmentActivity() {
             route.startsWith("Tag:") -> screenshots.filter{it.key in tags[route.substringAfter(':')].orEmpty()}
             route.startsWith("Folder:") -> media.filter{it.folderKey==route.substringAfter(':')}
             route.startsWith("Album:") -> media.filter{it.key in albums[route.substringAfter(':')].orEmpty()}
-            route=="Photos" -> when(filter) {
-                "All Photos" -> media.filter{!it.screenshot&&!it.video}
-                "Screenshots" -> screenshots
-                "Videos" -> media.filter{it.video}
-                "Favorites" -> media.filter{!it.screenshot&&it.key in favorites}
-                else -> media
+            route=="Photos" -> if(photoFilter=="All")media else media.filter{
+                GalleryRules.photoFilterMatches(photoFilter,it.video,it.screenshot,it.key in favorites)
             }
             else -> media
         }
@@ -542,7 +539,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.21 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.22 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -636,7 +633,9 @@ class MainActivity : FragmentActivity() {
                                 else -> {
                                     if(page=="Photos"){
                                         PhotosSummary(media,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)})
-                                        Row(Modifier.horizontalScroll(rememberScrollState())){listOf("All","All Photos","Screenshots","Videos","Favorites").forEach{f->FilterChip(filter==f,{filter=f},{Text(f)},modifier=Modifier.padding(end=6.dp))}}
+                                        Row(Modifier.horizontalScroll(rememberScrollState())){GalleryRules.photoFilters.forEach{f->FilterChip(filter==f,{
+                                            if(page==route&&filter!=f){selected=emptySet();selecting=false;filter=f}
+                                        },{Text(f)},modifier=Modifier.padding(end=6.dp))}}
                                     }
                                     if(page=="Search"||page=="Search Text")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(if(page=="Search Text")"Search extracted text" else "Search photos and videos")},singleLine=true)
                                     if(page.startsWith("Tag:")||page.startsWith("Album:"))Button({assign=page;assignSet=emptySet()}){Icon(Icons.Default.Add,null);Text("Add media")}
@@ -646,7 +645,33 @@ class MainActivity : FragmentActivity() {
                                             trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
                                         }
                                     }
+                                    if(page=="Photos"){
+                                        // The summary and filter row are siblings, never part of the moving content.
+                                        // A fixed clipping viewport prevents scrolled or outgoing thumbnails crossing them.
+                                        val filterState=rememberSaveableStateHolder()
+                                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
+                                            AnimatedContent(targetState=filter,modifier=Modifier.fillMaxSize(),transitionSpec={
+                                                val direction=GalleryRules.photoFilterDirection(initialState,targetState)
+                                                ((fadeIn(tween(300,easing=GalleryMotion.Ease))+slideInHorizontally(tween(GalleryMotion.Navigate,easing=GalleryMotion.Ease)){direction*it/10}) togetherWith
+                                                    (fadeOut(tween(240,easing=GalleryMotion.Ease))+slideOutHorizontally(tween(GalleryMotion.Navigate,easing=GalleryMotion.Ease)){-direction*it/10})).using(null)
+                                            },label="photoFilterSlide"){category->
+                                                filterState.SaveableStateProvider(category){
+                                                    val categoryMedia=remember(category,media,favorites){visibleFor("Photos",category)}
+                                                    val interactive=page==route&&category==filter
+                                                    MediaGrid(categoryMedia,false,if(interactive)selected else emptySet(),Modifier.fillMaxSize().clipToBounds(),
+                                                        onClick={item->if(interactive){if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else display(item,categoryMedia)}},
+                                                        onLong={item->if(interactive){selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key}},
+                                                        favorites=favorites,layout=pageLayout,dateSections=true,
+                                                        onFavorite=if(interactive){{item->toggleFavorite(item)}}else null,
+                                                        selectionMode=selecting&&interactive,selectionPadding=if(interactive)selectionPadding else 0.dp,
+                                                        onMediaAction=if(interactive){{item,action->if(mediaOperation.isEmpty()){singleMediaTarget=item;singleMediaAction=action}}}else null,
+                                                        itemFades=false)
+                                                }
+                                            }
+                                        }
+                                    }else{
                                     MediaGrid(pageVisible,false,if(page==route)selected else emptySet(),Modifier.weight(1f),onClick={item->if(page==route){if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,pageVisible)}},onLong={item->if(page==route){selecting=true;selected=if(item.key in selected)selected-item.key else selected+item.key}},favorites=favorites,trash=page=="Trash",layout=pageLayout,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock,onFavorite=if(page=="Trash")null else { item->if(page==route)toggleFavorite(item) },selectionMode=selecting&&page==route,selectionPadding=if(page==route)selectionPadding else 0.dp,onMediaAction={item,action->if(page==route&&mediaOperation.isEmpty()){singleMediaTarget=item;singleMediaAction=action}})
+                                    }
                                 }
                             }
                         }
@@ -867,17 +892,17 @@ class MainActivity : FragmentActivity() {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->val interaction=remember{MutableInteractionSource()};Card(onClick={click(i)},modifier=Modifier.weight(1f).galleryPress(interaction),interactionSource=interaction,shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
 }
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis(),onFavorite:((MediaItem)->Unit)?=null,selectionMode:Boolean=false,selectionPadding:Dp=0.dp,onMediaAction:((MediaItem,String)->Unit)?=null){
+@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis(),onFavorite:((MediaItem)->Unit)?=null,selectionMode:Boolean=false,selectionPadding:Dp=0.dp,onMediaAction:((MediaItem,String)->Unit)?=null,itemFades:Boolean=true){
     val gridState=rememberLazyGridState()
     val sections=remember(media,dateSections){if(dateSections)media.groupBy{dayOf(it)}.entries.sortedWith(compareByDescending<Map.Entry<LocalDate?,List<MediaItem>>>{it.key!=null}.thenByDescending{it.key}).map{it.key to it.value} else listOf(null to media)}
     if(media.isEmpty()){Box(modifier.fillMaxWidth().heightIn(min=100.dp),contentAlignment=Alignment.Center){Text("No media")};return}
-    LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=modifier,verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(top=10.dp,bottom=10.dp+selectionPadding)){
+    LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=modifier.clipToBounds(),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(top=10.dp,bottom=10.dp+selectionPadding)){
         sections.forEach{(day,group)->
             if(dateSections)item(key="date:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),Modifier.padding(top=10.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)}
             itemsIndexed(group,key={_,item->item.key}){index,item->
                 val interaction=remember{MutableInteractionSource()}
                 val waveDelay=0 // Avoid repeated staggered fades during ordinary lazy scrolling.
-                val placement=Modifier.animateItem(fadeInSpec=tween(180,delayMillis=waveDelay,easing=GalleryMotion.Ease),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(210,delayMillis=waveDelay,easing=GalleryMotion.ExitEase))
+                val placement=Modifier.animateItem(fadeInSpec=if(itemFades)tween(180,delayMillis=waveDelay,easing=GalleryMotion.Ease)else null,placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=if(itemFades)tween(210,delayMillis=waveDelay,easing=GalleryMotion.ExitEase)else null)
                 val selectedNow=item.key in selected
                 Card(placement.galleryPress(interaction,pressedScale=.975f).combinedClickable(interactionSource=interaction,indication=LocalIndication.current,onClick={onClick(item)},onLongClick={onLong(item)})){
                     val metadata:@Composable ()->Unit={

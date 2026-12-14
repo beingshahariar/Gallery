@@ -2,6 +2,22 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun photoFilterMotionUsesActualEndpoints(){
+        GalleryRules.photoFilters.forEachIndexed{a,from->GalleryRules.photoFilters.forEachIndexed{b,to->
+            assertEquals(b.compareTo(a),GalleryRules.photoFilterDirection(from,to))
+        }}
+        assertEquals(0,GalleryRules.photoFilterDirection("Unknown","All"))
+    }
+    @Test fun photoFiltersKeepOutgoingAndIncomingMembershipSeparate(){
+        assertTrue(GalleryRules.photoFilterMatches("All",false,true,false))
+        assertFalse(GalleryRules.photoFilterMatches("All Photos",false,true,true))
+        assertTrue(GalleryRules.photoFilterMatches("Screenshots",false,true,false))
+        assertFalse(GalleryRules.photoFilterMatches("Screenshots",false,false,true))
+        assertFalse(GalleryRules.photoFilterMatches("Screenshots",true,false,false))
+        assertTrue(GalleryRules.photoFilterMatches("Videos",true,false,false))
+        assertFalse(GalleryRules.photoFilterMatches("Favorites",false,true,true))
+        assertTrue(GalleryRules.photoFilterMatches("Favorites",false,false,true))
+    }
     @Test fun shareMimeSupportsMixedMedia(){
         assertEquals("image/*",GalleryRules.shareMime(listOf("image/jpeg","image/png")))
         assertEquals("video/*",GalleryRules.shareMime(listOf("video/mp4")))
