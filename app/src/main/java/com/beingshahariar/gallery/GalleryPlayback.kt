@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -48,8 +49,10 @@ internal fun videoTime(ms:Int):String{
     else String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun GalleryZoomPhoto(item:MediaItem,modifier:Modifier=Modifier,onTap:()->Unit,onZoomChanged:(Boolean)->Unit){
     val context=LocalContext.current
+    val currentTap by rememberUpdatedState(onTap)
     val request=remember(item.uri){ImageRequest.Builder(context).data(item.uri).crossfade(120).build()}
     var zoom by remember(item.key){mutableFloatStateOf(1f)}
     var offset by remember(item.key){mutableStateOf(Offset.Zero)}
@@ -70,7 +73,7 @@ internal fun videoTime(ms:Int):String{
     DisposableEffect(item.key){onDispose{zoomJob?.cancel();onZoomChanged(false)}}
     Box(modifier.clipToBounds().onSizeChangedCompat{bounds=it}
         .pointerInput(item.key){
-            detectTapGestures(onTap={onTap()},onDoubleTap={
+            detectTapGestures(onTap={currentTap()},onDoubleTap={
                 zoomJob?.cancel()
                 val from=zoom;val fromOffset=offset
                 val target=if(zoom>1.01f)1f else 2.5f
@@ -138,9 +141,9 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
             delay(200)
         }
     }
-    BoxWithConstraints(modifier.background(Color.Black),contentAlignment=Alignment.Center){
-        val width=if(maxWidth/maxHeight>ratio)maxHeight*ratio else maxWidth
-        val height=if(maxWidth/maxHeight>ratio)maxHeight else maxWidth/ratio
+    BoxWithConstraints(modifier.background(Color.Black).pointerInput(Unit){detectTapGestures(onTap={currentTap()})},contentAlignment=Alignment.Center){
+        val width=if(maxHeight.value>0f&&maxWidth/maxHeight>ratio)maxHeight*ratio else maxWidth
+        val height=if(maxHeight.value>0f&&maxWidth/maxHeight>ratio)maxHeight else maxWidth/ratio
         AndroidView(factory={ctx->
             TextureView(ctx).apply{
                 setOnClickListener{currentTap()}
