@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.WindowManager
 import android.widget.VideoView
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
@@ -51,6 +53,8 @@ class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(false)
     private var authMessage by mutableStateOf("")
     private var prompting = false
+    private var vaultUnlocked by mutableStateOf(false)
+    private var vaultEpoch by mutableIntStateOf(0)
     private var awayAt: Long? = null
     private var generation by mutableIntStateOf(0)
     private var resultMessage by mutableStateOf("")
@@ -74,7 +78,11 @@ class MainActivity : FragmentActivity() {
     }
     override fun onStop() {
         super.onStop()
-        if (::repo.isInitialized && !prompting) awayAt = SystemClock.elapsedRealtime()
+        if (::repo.isInitialized && !prompting) {
+            awayAt = SystemClock.elapsedRealtime()
+            vaultUnlocked = false
+            vaultEpoch++
+        }
     }
     override fun onStart() {
         super.onStart()
@@ -88,7 +96,7 @@ class MainActivity : FragmentActivity() {
         generation++
     }
     private fun secureWindow() {
-        if (repo.prefs.getBoolean("lock", false)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (repo.prefs.getBoolean("lock", false) || vaultUnlocked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     private fun authenticate(onSuccess: () -> Unit = { locked = false }) {
@@ -111,6 +119,13 @@ class MainActivity : FragmentActivity() {
                 authMessage = errString.toString()
             }
         }).authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock to use Gallery").setAllowedAuthenticators(allowed).build())
+    }
+    private fun openVault(onSuccess: () -> Unit) {
+        authenticate {
+            vaultUnlocked = true
+            secureWindow()
+            onSuccess()
+        }
     }
     private fun allowedMedia(): Boolean {
         fun granted(p: String) = ContextCompat.checkSelfPermission(this,p) == PackageManager.PERMISSION_GRANTED
@@ -170,6 +185,8 @@ class MainActivity : FragmentActivity() {
         var assignSet by remember { mutableStateOf<Set<String>>(emptySet()) }
         var confirm by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
+        var editItem by remember { mutableStateOf<MediaItem?>(null) }
+        val vault = remember { EncryptedVault(this@MainActivity) }
         var notice by remember { mutableStateOf("") }
         val scope = rememberCoroutineScope()
         val hasAccess = remember(generation) { allowedMedia() }
@@ -184,9 +201,10 @@ class MainActivity : FragmentActivity() {
         fun open(name:String, from:String="") { parent=from;screen=name;selected=emptySet();selecting=false;query="" }
         fun back() {
             when {
+                editItem != null -> editItem=null
                 viewer.isNotEmpty() -> viewer=emptyList()
                 selecting -> { selecting=false;selected=emptySet() }
-                screen.isNotEmpty() -> { screen=parent;parent="" }
+                screen.isNotEmpty() -> { if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++;secureWindow()};screen=parent;parent="" }
                 tab!=home -> tab=home
                 else -> moveTaskToBack(true)
             }
@@ -240,6 +258,10 @@ class MainActivity : FragmentActivity() {
                 }
                 return@MaterialTheme
             }
+            if(editItem != null) {
+                PhotoEditor(editItem!!, onBack={editItem=null}, onSaved={editItem=null;generation++;notice="Edited copy saved"})
+                return@MaterialTheme
+            }
             if(viewer.isNotEmpty()) {
                 val list=viewer
                 val pager=rememberPagerState(initialPage=initial.coerceIn(0,list.lastIndex),pageCount={list.size})
@@ -256,6 +278,7 @@ class MainActivity : FragmentActivity() {
                             repo.putSet("temporary",temporary)
                             notice=if(item.key in temporary)"Marked temporary" else "Removed from temporary"
                         }){Icon(Icons.Default.Schedule,"Temporary")}
+                        if(!item.video)IconButton({editItem=item}){Icon(Icons.Default.Edit,"Edit photo")}
                         IconButton({selected=setOf(item.key);confirm="viewerTrash"}){Icon(Icons.Default.DeleteOutline,"Trash")}
                     }
                 }) { padding ->
@@ -276,8 +299,8 @@ class MainActivity : FragmentActivity() {
                     actions={
                         if(route=="Screenshot Tags") IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
                         if(route.startsWith("Tag:")) IconButton({confirm="tag"}){Icon(Icons.Default.Delete,"Delete tag")}
-                        if(route!="Search")IconButton({open("Search",screen)}){Icon(Icons.Default.Search,"Search")}
-                        if(route!="Trash")IconButton({open("Trash",screen)}){Icon(Icons.Default.DeleteOutline,"Trash")}
+                        if(route!="Search"&&route!="Private Vault")IconButton({open("Search",screen)}){Icon(Icons.Default.Search,"Search")}
+                        if(route!="Trash"&&route!="Private Vault")IconButton({open("Trash",screen)}){Icon(Icons.Default.DeleteOutline,"Trash")}
                         IconButton({cards=!cards;repo.prefs.edit().putBoolean("cards",cards).apply()}){Icon(if(cards)Icons.Default.GridView else Icons.Default.ViewAgenda,"Toggle layout")}
                     })
             },bottomBar={
@@ -303,8 +326,12 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Auto Lock")},supportingContent={Text(delayLabel(delayMs))},leadingContent={Icon(Icons.Default.LockClock,null)},modifier=Modifier.clickable{open("Auto Lock")})
                                     ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.clickable{open("Home Screen")})
                                     ListItem(headlineContent={Text("Media permission")},modifier=Modifier.clickable{askMedia()})
-                                    ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Not available in this development build")})
+                                    ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.clickable{openVault{open("Private Vault")}})
                                     Text("Gallery 1.0.0 · Development build",Modifier.padding(16.dp))
+                                }
+                                "Private Vault" -> key(vaultEpoch) {
+                                    if(vaultUnlocked) VaultScreen(vault,media.filter{!it.video},onNotice={notice=it},onExport={generation++})
+                                    else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Lock,null,Modifier.size(48.dp));Text("Private Vault Locked");OutlinedButton({openVault{}}){Text("Unlock")}}
                                 }
                                 "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.clickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
                                 "Auto Lock" -> {
@@ -313,7 +340,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Media",media.size){open("All Media")}
-                                    Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->notice="Private Vault is not available in this development build";3->open("Trash")}}
+                                    Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
                                     Text("Albums",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(vertical=12.dp))
                                     media.groupBy{it.folder}.entries.chunked(2).forEach{pair->
                                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
