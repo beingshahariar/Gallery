@@ -264,7 +264,7 @@ class EncryptedVault(private val context:Context){
             }
         }
     }
-    if(choosing)AlertDialog(onDismissRequest={choosing=false},properties=secure,title={Text("Select images")},text={
+    if(choosing)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={choosing=false},properties=secure,title={Text("Select images")},text={
         Column{
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text(chosen.size.toString()+" / "+media.size+" selected",Modifier.weight(1f))
@@ -287,14 +287,14 @@ class EncryptedVault(private val context:Context){
             Text("Only photos that Android permits Gallery to access are listed.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(enabled=chosen.isNotEmpty(),onClick={val batch=media.filter{it.key in chosen};choosing=false;onImport(batch,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton(enabled=chosen.isNotEmpty(),onClick={val batch=media.filter{it.key in chosen};choosing=false;onImport(batch,false)}){Text("Copy")};TextButton({choosing=false}){Text("Cancel")}}})
-    if(viewing.isNotBlank())AlertDialog(onDismissRequest={viewing="";photo=null},properties=secure,title={Text(title.ifBlank{"Encrypted image"})},text={
+    if(viewing.isNotBlank())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={viewing="";photo=null},properties=secure,title={Text(title.ifBlank{"Encrypted image"})},text={
         val bitmap=photo
         if(bitmap!=null)Image(bitmap.asImageBitmap(),title,Modifier.fillMaxWidth().heightIn(max=360.dp),contentScale=ContentScale.Fit)
         else Text(failure.ifBlank{"Decrypting image…"})
     },confirmButton={TextButton(enabled=!busy&&photo!=null,onClick={exporting=true}){Text("Export copy")}},dismissButton={TextButton({viewing="";photo=null}){Text("Close")}})
-    if(exporting)AlertDialog(onDismissRequest={exporting=false},properties=secure,title={Text("Export public copy?")},text={Text("The exported image will be visible outside Private Vault. The encrypted copy stays protected.")},confirmButton={TextButton({
+    if(exporting)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={exporting=false},properties=secure,title={Text("Export public copy?")},text={Text("The exported image will be visible outside Private Vault. The encrypted copy stays protected.")},confirmButton={TextButton({
         val id=viewing;exporting=false;busy=true
         scope.launch{try{vault.export(id);onExport();onNotice("Public copy exported")}catch(e:CancellationException){throw e}catch(e:Exception){report(e)}finally{busy=false}}
     }){Text("Export")}},dismissButton={TextButton({exporting=false}){Text("Cancel")}})
-    if(deleting.isNotBlank())AlertDialog(onDismissRequest={deleting=""},properties=secure,title={Text("Permanently delete encrypted image?")},text={Text("This cannot be undone. Public copies, if any, are not affected.")},confirmButton={TextButton({val id=deleting;deleting="";scope.launch{try{vault.delete(id);ids=vault.ids()}catch(e:CancellationException){throw e}catch(e:Exception){report(e)}}}){Text("Delete")}},dismissButton={TextButton({deleting=""}){Text("Cancel")}})
+    if(deleting.isNotBlank())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={deleting=""},properties=secure,title={Text("Permanently delete encrypted image?")},text={Text("This cannot be undone. Public copies, if any, are not affected.")},confirmButton={TextButton({val id=deleting;deleting="";scope.launch{try{vault.delete(id);ids=vault.ids()}catch(e:CancellationException){throw e}catch(e:Exception){report(e)}}}){Text("Delete")}},dismissButton={TextButton({deleting=""}){Text("Cancel")}})
 }
