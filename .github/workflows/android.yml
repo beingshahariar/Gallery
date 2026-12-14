@@ -1,0 +1,72 @@
+name: Android build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed v1.0.0 only after acceptance tests
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gallery-v1.0.0-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release acceptance
+        run: |
+          if grep -q '^\- \[ \]' docs/RELEASE_CHECKLIST.md; then echo 'Release checklist incomplete'; exit 1; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and verify signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.GALLERY_KEYSTORE_B64 }}
+          GALLERY_STORE_PASSWORD: ${{ secrets.GALLERY_STORE_PASSWORD }}
+          GALLERY_KEY_ALIAS: ${{ secrets.GALLERY_KEY_ALIAS }}
+          GALLERY_KEY_PASSWORD: ${{ secrets.GALLERY_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64"
+          export GALLERY_KEYSTORE="$RUNNER_TEMP/gallery.jks"
+          trap 'rm -f "$GALLERY_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$GALLERY_KEYSTORE"
+          gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Gallery-v1.0.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Gallery-v1.0.0.apk
+          sha256sum Gallery-v1.0.0.apk > Gallery-v1.0.0.apk.sha256
+      - name: Publish verified binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.0.0 Gallery-v1.0.0.apk Gallery-v1.0.0.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.0' --generate-notes --latest

@@ -1,0 +1,435 @@
+package com.beingshahariar.gallery
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.view.WindowManager
+import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import coil.compose.AsyncImage
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.*
+import kotlinx.coroutines.tasks.await
+
+class MainActivity : FragmentActivity() {
+    private lateinit var repo: MediaRepository
+    private var locked by mutableStateOf(false)
+    private var authMessage by mutableStateOf("")
+    private var prompting = false
+    private var awayAt: Long? = null
+    private var generation by mutableIntStateOf(0)
+    private var resultMessage by mutableStateOf("")
+    private var pendingSuccess: (() -> Unit)? = null
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { generation++ }
+    private val mediaAction = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            pendingSuccess?.invoke()
+            resultMessage = "Changes saved"
+        } else resultMessage = "No media changes made"
+        pendingSuccess = null
+        generation++
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        repo = MediaRepository(this)
+        locked = repo.prefs.getBoolean("lock", false)
+        secureWindow()
+        setContent { Gallery() }
+        if (locked) window.decorView.post { authenticate() }
+    }
+    override fun onStop() {
+        super.onStop()
+        if (::repo.isInitialized && !prompting) awayAt = SystemClock.elapsedRealtime()
+    }
+    override fun onStart() {
+        super.onStart()
+        if (!::repo.isInitialized) return
+        val left = awayAt
+        awayAt = null
+        if (left != null && GalleryRules.shouldLock(repo.prefs.getBoolean("lock", false), SystemClock.elapsedRealtime() - left, repo.prefs.getLong("delay", 0L))) {
+            locked = true
+            window.decorView.post { authenticate() }
+        }
+        generation++
+    }
+    private fun secureWindow() {
+        if (repo.prefs.getBoolean("lock", false)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    private fun authenticate(onSuccess: () -> Unit = { locked = false }) {
+        if (prompting) return
+        val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+            authMessage = "Set up a secure device PIN or fingerprint in Android settings."
+            return
+        }
+        prompting = true
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                prompting = false
+                awayAt = null
+                authMessage = ""
+                onSuccess()
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                prompting = false
+                authMessage = errString.toString()
+            }
+        }).authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock to use Gallery").setAllowedAuthenticators(allowed).build())
+    }
+    private fun allowedMedia(): Boolean {
+        fun granted(p: String) = ContextCompat.checkSelfPermission(this,p) == PackageManager.PERMISSION_GRANTED
+        return if (Build.VERSION.SDK_INT >= 33) granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) || (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)) else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    private fun askMedia() {
+        permissions.launch(when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        })
+    }
+    private fun changeMedia(items: List<MediaItem>, operation: String, after: () -> Unit = {}) {
+        if (items.isEmpty()) { after(); return }
+        try {
+            val uris = items.map { it.uri }.distinct()
+            val request = if (operation == "delete") MediaStore.createDeleteRequest(contentResolver, uris)
+                else MediaStore.createTrashRequest(contentResolver, uris, operation == "trash")
+            pendingSuccess = after
+            mediaAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        } catch (e: Exception) {
+            pendingSuccess = null
+            resultMessage = "Unable to change media: " + e.localizedMessage
+        }
+    }
+    private val tabs = GalleryRules.tabs
+    private val tabIcons = listOf(Icons.Default.PhotoLibrary, Icons.Default.Folder, Icons.Default.DocumentScanner, Icons.Default.Settings)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+    @Composable
+    private fun Gallery() {
+        var home by remember { mutableStateOf(repo.prefs.getString("home","Albums") ?: "Albums") }
+        var tab by rememberSaveable { mutableStateOf(home) }
+        var screen by rememberSaveable { mutableStateOf("") }
+        var parent by rememberSaveable { mutableStateOf("") }
+        var theme by remember { mutableStateOf(repo.prefs.getString("theme","System") ?: "System") }
+        var dynamic by remember { mutableStateOf(repo.prefs.getBoolean("dynamic",true)) }
+        var lockEnabled by remember { mutableStateOf(repo.prefs.getBoolean("lock",false)) }
+        var delayMs by remember { mutableLongStateOf(repo.prefs.getLong("delay",0L)) }
+        var cards by remember { mutableStateOf(repo.prefs.getBoolean("cards",false)) }
+        var media by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+        var trash by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+        var favorites by remember { mutableStateOf(repo.getSet("favorites")) }
+        var temporary by remember { mutableStateOf(repo.getSet("temporary")) }
+        var tags by remember { mutableStateOf(repo.readMap("tags")) }
+        var albums by remember { mutableStateOf(repo.readMap("albums")) }
+        var trashedTags by remember { mutableStateOf(repo.readMap("trashedTags")) }
+        var ocr by remember { mutableStateOf(repo.readMap("ocr").mapValues { it.value.firstOrNull().orEmpty() }) }
+        var filter by rememberSaveable { mutableStateOf("All") }
+        var query by rememberSaveable { mutableStateOf("") }
+        var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var selecting by remember { mutableStateOf(false) }
+        var viewer by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+        var initial by remember { mutableIntStateOf(0) }
+        var create by remember { mutableStateOf("") }
+        var input by remember { mutableStateOf("") }
+        var assign by remember { mutableStateOf("") }
+        var assignSet by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var confirm by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var notice by remember { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
+        val hasAccess = remember(generation) { allowedMedia() }
+        val dark = theme == "Dark" || theme == "AMOLED" || (theme == "System" && isSystemInDarkTheme())
+        var colors = if (Build.VERSION.SDK_INT >= 31 && dynamic) {
+            if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+        } else if (dark) darkColorScheme() else lightColorScheme()
+        if (theme == "AMOLED") colors = colors.copy(background=Color.Black,surface=Color.Black)
+        fun saveTags(value: Map<String,Set<String>>) { tags=value;repo.writeMap("tags",value) }
+        fun saveAlbums(value: Map<String,Set<String>>) { albums=value;repo.writeMap("albums",value) }
+        fun saveTrashTags(value: Map<String,Set<String>>) { trashedTags=value;repo.writeMap("trashedTags",value) }
+        fun open(name:String, from:String="") { parent=from;screen=name;selected=emptySet();selecting=false;query="" }
+        fun back() {
+            when {
+                viewer.isNotEmpty() -> viewer=emptyList()
+                selecting -> { selecting=false;selected=emptySet() }
+                screen.isNotEmpty() -> { screen=parent;parent="" }
+                tab!=home -> tab=home
+                else -> moveTaskToBack(true)
+            }
+        }
+        fun toggleFavorite(item:MediaItem) {
+            favorites=if(item.key in favorites) favorites-item.key else favorites+item.key
+            repo.putSet("favorites",favorites)
+        }
+        fun display(item:MediaItem, list:List<MediaItem>) { initial=list.indexOf(item).coerceAtLeast(0);viewer=list }
+        LaunchedEffect(generation,hasAccess) {
+            if(hasAccess) {
+                try { media=repo.load(false);trash=repo.load(true) }
+                catch(e:Exception) { notice="Unable to load media: "+e.localizedMessage }
+            } else { media=emptyList();trash=emptyList() }
+        }
+        LaunchedEffect(notice) { if(notice.isNotBlank()) { delay(2000);notice="" } }
+        LaunchedEffect(resultMessage) { if(resultMessage.isNotBlank()) { notice=resultMessage;resultMessage="" } }
+        val screenshots=media.filter{it.screenshot}
+        val route=screen.ifBlank{tab}
+        val visible=when {
+            route=="Trash" -> trash
+            route=="Album Favorites" -> media.filter{!it.screenshot && it.key in favorites}
+            route=="Screenshot Favorites" -> screenshots.filter{it.key in favorites}
+            route=="All Screenshots" -> screenshots
+            route=="Temporary" -> screenshots.filter{it.key in temporary}
+            route=="Unsorted" -> screenshots.filter{s->tags.values.none{s.key in it}}
+            route=="Search Text" -> screenshots.filter{ocr[it.key].orEmpty().contains(query,true)}
+            route=="Search" -> media.filter{it.name.contains(query,true)||it.folder.contains(query,true)||ocr[it.key].orEmpty().contains(query,true)}
+            route.startsWith("Tag:") -> screenshots.filter{it.key in tags[route.substringAfter(':')].orEmpty()}
+            route.startsWith("Folder:") -> media.filter{it.folder==route.substringAfter(':')}
+            route.startsWith("Album:") -> media.filter{it.key in albums[route.substringAfter(':')].orEmpty()}
+            route=="Photos" -> when(filter) {
+                "All Photos" -> media.filter{!it.screenshot&&!it.video}
+                "Screenshots" -> screenshots
+                "Videos" -> media.filter{it.video}
+                "Favorites" -> media.filter{it.key in favorites}
+                else -> media
+            }
+            else -> media
+        }
+        BackHandler(enabled=true) { if(locked) moveTaskToBack(true) else back() }
+        MaterialTheme(colorScheme=colors) {
+            if(locked) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Lock,null,Modifier.size(54.dp),tint=MaterialTheme.colorScheme.primary)
+                        Text("Gallery Locked",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.padding(14.dp))
+                        OutlinedButton({authenticate()}){Text("Unlock")}
+                        if(authMessage.isNotBlank()) Text(authMessage,Modifier.padding(16.dp))
+                    }
+                }
+                return@MaterialTheme
+            }
+            if(viewer.isNotEmpty()) {
+                val list=viewer
+                val pager=rememberPagerState(initialPage=initial.coerceIn(0,list.lastIndex),pageCount={list.size})
+                val item=list[pager.currentPage]
+                Scaffold(topBar={TopAppBar(title={Text(item.name,maxLines=1)},navigationIcon={IconButton({viewer=emptyList()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size)})},bottomBar={
+                    BottomAppBar {
+                        IconButton({toggleFavorite(item)}){Icon(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite")}
+                        IconButton({
+                            val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            startActivity(Intent.createChooser(send,"Share"))
+                        }){Icon(Icons.Default.Share,"Share")}
+                        if(item.screenshot) IconButton({
+                            temporary=if(item.key in temporary)temporary-item.key else temporary+item.key
+                            repo.putSet("temporary",temporary)
+                            notice=if(item.key in temporary)"Marked temporary" else "Removed from temporary"
+                        }){Icon(Icons.Default.Schedule,"Temporary")}
+                        IconButton({selected=setOf(item.key);confirm="viewerTrash"}){Icon(Icons.Default.DeleteOutline,"Trash")}
+                    }
+                }) { padding ->
+                    HorizontalPager(state=pager,modifier=Modifier.padding(padding).fillMaxSize().background(Color.Black)) { index ->
+                        val current=list[index]
+                        if(current.video && index==pager.currentPage) {
+                            AndroidView(factory={context->VideoView(context).apply{setVideoURI(current.uri);setOnPreparedListener{start()};setOnClickListener{if(isPlaying)pause() else start()}}},modifier=Modifier.fillMaxSize(),update={})
+                        } else if(!current.video) AsyncImage(current.uri,current.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                    }
+                    if(notice.isNotBlank()) Text(notice,Modifier.padding(padding).padding(12.dp),color=Color.White)
+                }
+                if(confirm=="viewerTrash") AlertDialog(onDismissRequest={confirm=""},title={Text("Move photo to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
+                return@MaterialTheme
+            }
+            Scaffold(topBar={
+                TopAppBar(title={Text(if(screen.isBlank())tab else screen.substringAfter(':'))},
+                    navigationIcon={if(screen.isNotBlank())IconButton({back()}){Icon(Icons.Default.ArrowBack,"Back")}},
+                    actions={
+                        if(route=="Screenshot Tags") IconButton({create="Tag";input=""}){Icon(Icons.Default.Add,"Create tag")}
+                        if(route.startsWith("Tag:")) IconButton({confirm="tag"}){Icon(Icons.Default.Delete,"Delete tag")}
+                        if(route!="Search")IconButton({open("Search",screen)}){Icon(Icons.Default.Search,"Search")}
+                        if(route!="Trash")IconButton({open("Trash",screen)}){Icon(Icons.Default.DeleteOutline,"Trash")}
+                        IconButton({cards=!cards;repo.prefs.edit().putBoolean("cards",cards).apply()}){Icon(if(cards)Icons.Default.GridView else Icons.Default.ViewAgenda,"Toggle layout")}
+                    })
+            },bottomBar={
+                if(screen.isBlank()) NavigationBar {
+                    tabs.forEachIndexed { i,t ->
+                        NavigationBarItem(selected=tab==t,onClick={tab=t;selected=emptySet();selecting=false},icon={Icon(tabIcons[i],t)},label={Text(t)})
+                    }
+                }
+            }) { padding ->
+                Column(Modifier.padding(padding).fillMaxSize().padding(horizontal=12.dp)) {
+                    if(!hasAccess && tab!="Settings"){Text("Allow photo and video access to see your gallery.",Modifier.padding(8.dp));Button({askMedia()}){Text("Allow media access")}}
+                    if(notice.isNotBlank()) Card(Modifier.fillMaxWidth().padding(4.dp)){Text(notice,Modifier.padding(12.dp))}
+                    AnimatedContent(targetState=route,transitionSpec={fadeIn(tween(420)) togetherWith fadeOut(tween(180))},label="navigation") { page ->
+                        Column(Modifier.fillMaxSize()) {
+                            when(page) {
+                                "Settings" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    Text("Appearance",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(vertical=12.dp))
+                                    Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("System","Light","Dark","AMOLED").forEach{t->FilterChip(theme==t,{theme=t;repo.prefs.edit().putString("theme",t).apply()},{Text(t)},modifier=Modifier.padding(end=5.dp))} }
+                                    ListItem(headlineContent={Text("Dynamic colors")},trailingContent={Switch(dynamic,{dynamic=it;repo.prefs.edit().putBoolean("dynamic",it).apply()})})
+                                    HorizontalDivider()
+                                    ListItem(headlineContent={Text("App Lock")},supportingContent={Text("Device fingerprint or PIN")},trailingContent={Switch(lockEnabled,{desired->authenticate{lockEnabled=desired;repo.prefs.edit().putBoolean("lock",desired).apply();secureWindow()}})})
+                                    if(authMessage.isNotBlank())Text(authMessage)
+                                    ListItem(headlineContent={Text("Auto Lock")},supportingContent={Text(delayLabel(delayMs))},leadingContent={Icon(Icons.Default.LockClock,null)},modifier=Modifier.clickable{open("Auto Lock")})
+                                    ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.clickable{open("Home Screen")})
+                                    ListItem(headlineContent={Text("Media permission")},modifier=Modifier.clickable{askMedia()})
+                                    ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Not available in this development build")})
+                                    Text("Gallery 1.0.0 · Development build",Modifier.padding(16.dp))
+                                }
+                                "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.clickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
+                                "Auto Lock" -> {
+                                    Text("Automatically lock after leaving Gallery",Modifier.padding(12.dp))
+                                    GalleryRules.delays.forEach{ms->ListItem(headlineContent={Text(delayLabel(ms))},trailingContent={RadioButton(delayMs==ms,{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})},modifier=Modifier.clickable{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})}
+                                }
+                                "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    Banner("All Media",media.size){open("All Media")}
+                                    Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->notice="Private Vault is not available in this development build";3->open("Trash")}}
+                                    Text("Albums",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(vertical=12.dp))
+                                    media.groupBy{it.folder}.entries.chunked(2).forEach{pair->
+                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            pair.forEach{(name,list)->Card(Modifier.weight(1f).padding(vertical=4.dp).clickable{if(list.all{it.screenshot}){tab="SnapKit";screen=""}else open("Folder:"+name)}){
+                                                AsyncImage(list.first().uri,name,Modifier.fillMaxWidth().height(100.dp),contentScale=ContentScale.Crop)
+                                                Text(name+" · "+list.size,Modifier.padding(10.dp))
+                                            }}
+                                            if(pair.size==1)Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                    albums.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" items")},modifier=Modifier.clickable{open("Album:"+name)})}
+                                }
+                                "SnapKit" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    Banner("All Screenshots",screenshots.size){open("All Screenshots")}
+                                    Shortcuts(listOf("Search Text","Temporary","Screenshot Tags","Favorites"),listOf(Icons.Default.Search,Icons.Default.Schedule,Icons.Default.Label,Icons.Default.Favorite)){i->open(listOf("Search Text","Temporary","Screenshot Tags","Screenshot Favorites")[i])}
+                                    FilledTonalButton(enabled=!busy&&hasAccess,onClick={
+                                        busy=true
+                                        scope.launch {
+                                            var matched=0
+                                            val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                            try {
+                                                val pending=screenshots.filter{it.key !in ocr||tags.values.none{ids->it.key in ids}}
+                                                for(item in pending){
+                                                    val extracted=try{recognizer.process(InputImage.fromFilePath(this@MainActivity,item.uri)).await().text}catch(e:CancellationException){throw e}catch(e:Exception){continue}
+                                                    ocr=ocr+(item.key to extracted)
+                                                    val category=GalleryRules.classify(extracted)
+                                                    if(category!=null&&tags.values.none{item.key in it}){saveTags(tags+(category to (tags[category].orEmpty()+item.key)));matched++}
+                                                }
+                                                repo.writeMap("ocr",ocr.mapValues{setOf(it.value)})
+                                                notice=if(matched==0)"Scan complete. No new confident matches." else "Scan complete. "+matched+" screenshots organized."
+                                            } finally {recognizer.close();busy=false}
+                                        }
+                                    },modifier=Modifier.fillMaxWidth().padding(vertical=12.dp)){
+                                        if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Default.AutoAwesome,null)
+                                        Spacer(Modifier.width(8.dp));Text(if(busy)"Organizing…" else "Smart Organization")
+                                    }
+                                    Text("Smart Collections",style=MaterialTheme.typography.titleLarge)
+                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(screenshots.count{it.key in ids}.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Folder,null)},modifier=Modifier.clickable{open("Tag:"+name,"")})}
+                                    ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(screenshots.count{s->tags.values.none{s.key in it}}.toString()+" screenshots")},modifier=Modifier.clickable{open("Unsorted")})
+                                }
+                                "Screenshot Tags" -> Column(Modifier.verticalScroll(rememberScrollState())){
+                                    if(tags.isEmpty())Text("Tap + to create your first tag",Modifier.padding(16.dp))
+                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Label,null)},modifier=Modifier.clickable{open("Tag:"+name,"Screenshot Tags")})}
+                                }
+                                else -> {
+                                    if(page=="Photos")Row(Modifier.horizontalScroll(rememberScrollState())){listOf("All","All Photos","Screenshots","Videos","Favorites").forEach{f->FilterChip(filter==f,{filter=f},{Text(f)},modifier=Modifier.padding(end=6.dp))}}
+                                    if(page=="Search"||page=="Search Text")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(if(page=="Search Text")"Search extracted text" else "Search photos and videos")},singleLine=true)
+                                    if(page.startsWith("Tag:")||page.startsWith("Album:"))Button({assign=page;assignSet=emptySet()}){Icon(Icons.Default.Add,null);Text("Add media")}
+                                    if(page=="Trash"){
+                                        Shortcuts(listOf("Restore All","Empty Trash","Select","Select All"),listOf(Icons.Default.Restore,Icons.Default.DeleteForever,Icons.Default.CheckBoxOutlineBlank,Icons.Default.SelectAll)){i->when(i){0->confirm="restoreAll";1->confirm="empty";2->{selecting=!selecting;selected=emptySet()};3->{selecting=true;selected=(trash.map{it.key}+trashedTags.keys.map{"tag:"+it}).toSet()}}}
+                                        if(trashedTags.isNotEmpty())Column(Modifier.heightIn(max=160.dp).verticalScroll(rememberScrollState())){
+                                            trashedTags.forEach{(name,_)->ListItem(headlineContent={Text("Tag: "+name)},leadingContent={if(selecting)Checkbox("tag:"+name in selected,{v->selected=if(v)selected+("tag:"+name)else selected-("tag:"+name)})},trailingContent={Row{IconButton({saveTags(tags+(name to (tags[name].orEmpty()+trashedTags[name].orEmpty())));saveTrashTags(trashedTags-name)}){Icon(Icons.Default.Restore,"Restore tag")};IconButton({confirm="deleteTag:"+name}){Icon(Icons.Default.DeleteForever,"Delete tag permanently")}}})}
+                                        }
+                                    }
+                                    if(selecting)Row(verticalAlignment=Alignment.CenterVertically){
+                                        Text(selected.size.toString()+" selected",Modifier.weight(1f))
+                                        TextButton({selected=(visible.map{it.key}+if(page=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()}){Text("All")}
+                                        TextButton({confirm=if(page=="Trash")"restoreSelected" else "trashSelected"}){Text(if(page=="Trash")"Restore" else "Trash")}
+                                        if(page=="Trash")TextButton({confirm="deleteSelected"}){Text("Delete")}
+                                        TextButton({selecting=false;selected=emptySet()}){Text("Cancel")}
+                                    }
+                                    MediaGrid(visible,cards,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=selected+item.key},favorites=favorites,trash=page=="Trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if(create.isNotEmpty())AlertDialog(onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
+            if(assign.isNotEmpty())AlertDialog(onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
+            if(confirm.isNotEmpty()){
+                val action=confirm
+                val name=screen.removePrefix("Tag:")
+                val chosen=selected.toSet()
+                fun moveTag(){saveTrashTags(trashedTags+(name to tags[name].orEmpty()));saveTags(tags-name);open("Trash")}
+                fun restoreTags(names:Set<String>){val restored=trashedTags.filterKeys{it in names};saveTags(tags+restored.mapValues{(key,value)->tags[key].orEmpty()+value});saveTrashTags(trashedTags-names)}
+                AlertDialog(onDismissRequest={confirm=""},title={Text(when(action){"tag"->"Move tag to Trash?";"empty","deleteSelected"->"Permanently delete selected items?";else->"Confirm action"})},text={Text(if(action=="tag")"Choose whether to keep the original screenshots." else "Android may ask for confirmation. Permanent deletion cannot be undone.")},confirmButton={TextButton({
+                    confirm=""
+                    when(action){
+                        "tag"->moveTag()
+                        "restoreAll"->changeMedia(trash,"restore"){restoreTags(trashedTags.keys)}
+                        "empty"->changeMedia(trash,"delete"){saveTrashTags(emptyMap())}
+                        "restoreSelected"->changeMedia(trash.filter{it.key in chosen},"restore"){restoreTags(chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet())}
+                        "deleteSelected"->changeMedia(trash.filter{it.key in chosen},"delete"){saveTrashTags(trashedTags-chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet())}
+                        "trashSelected"->changeMedia(visible.filter{it.key in chosen},"trash")
+                        else->if(action.startsWith("deleteTag:"))saveTrashTags(trashedTags-action.removePrefix("deleteTag:"))
+                    }
+                    selecting=false;selected=emptySet()
+                }){Text(if(action=="tag")"Move tag only" else "Confirm")}},dismissButton={Row{if(action=="tag")TextButton({confirm="";changeMedia(visible,"trash"){moveTag()}}){Text("Tag + screenshots")};TextButton({confirm=""}){Text("Cancel")}}})
+            }
+        }
+    }
+    private fun delayLabel(ms:Long)=when(ms){0L->"Immediately";10000L->"After 10 seconds";30000L->"After 30 seconds";60000L->"After 1 minute";300000L->"After 5 minutes";else->"After 15 minutes"}
+}
+@Composable private fun Banner(name:String,count:Int,click:()->Unit){
+    ElevatedCard(onClick=click,modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)){
+        Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null,Modifier.size(40.dp));Spacer(Modifier.width(18.dp));Column{Text(name,style=MaterialTheme.typography.headlineSmall);Text(count.toString()+" items")}}
+    }
+}
+@Composable private fun Shortcuts(names:List<String>,icons:List<ImageVector>,click:(Int)->Unit){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->Card(onClick={click(i)},modifier=Modifier.weight(1f)){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
+}
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false){
+    if(media.isEmpty()){Box(modifier.fillMaxWidth().heightIn(min=100.dp),contentAlignment=Alignment.Center){Text("No media")};return}
+    LazyVerticalGrid(columns=GridCells.Fixed(if(cards)2 else 3),modifier=modifier,verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=10.dp)){
+        items(media,key={it.key}){item->
+            Card(Modifier.combinedClickable(onClick={onClick(item)},onLongClick={onLong(item)})){
+                Box{
+                    AsyncImage(item.uri,item.name,Modifier.fillMaxWidth().aspectRatio(1f),contentScale=ContentScale.Crop)
+                    if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
+                    if(item.key in favorites)Icon(Icons.Default.Favorite,null,Modifier.align(Alignment.TopEnd).padding(6.dp),tint=Color.White)
+                    if(item.key in selected)Icon(Icons.Default.CheckCircle,null,Modifier.align(Alignment.TopStart).padding(6.dp),tint=MaterialTheme.colorScheme.primary)
+                }
+                if(cards||trash){Text(item.name,Modifier.padding(6.dp),maxLines=1,style=MaterialTheme.typography.labelSmall);if(trash&&item.expiry>0)Text(((item.expiry-System.currentTimeMillis()/1000)/86400).coerceAtLeast(0).toString()+" days left",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelSmall)}
+            }
+        }
+    }
+}
