@@ -2,6 +2,17 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun nestedNavigationRetainsEveryParent(){
+        val first=GalleryRules.pushRoute(emptyList(),"","", "Folder:Camera")
+        assertTrue(first.isEmpty())
+        val second=GalleryRules.pushRoute(first,"Folder:Camera","Folder:Camera","Search")
+        val third=GalleryRules.pushRoute(second,"Search","Search","Trash")
+        assertEquals(listOf("Folder:Camera","Search"),third)
+        assertEquals("Search",third.last())
+        assertEquals("Folder:Camera",third.dropLast(1).last())
+        assertEquals(listOf("Screenshot Tags"),GalleryRules.pushRoute(emptyList(),"","Screenshot Tags","Tag:Study"))
+        assertTrue(GalleryRules.pushRoute(emptyList(),"","Albums","All Media").isEmpty())
+    }
     @Test fun layoutOverridesRemainIndependent(){
         val choices=mapOf("Albums" to "List","SnapKit" to "Compact","Folder:external_primary:DCIM/Camera" to "Cards")
         assertEquals("Grid",GalleryRules.layoutChoice("Grid",choices,"Photos"))

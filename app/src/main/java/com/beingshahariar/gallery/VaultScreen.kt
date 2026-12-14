@@ -87,8 +87,14 @@ import kotlinx.coroutines.launch
     fun toggleSelected(id:String){selecting=true;selectedIds=if(id in selectedIds)selectedIds-id else selectedIds+id}
     fun report(e:Exception){failure=e.localizedMessage?:"Could not open private media. Unlock again.";onNotice(failure)}
     fun operate(operation:String){
-        val batch=if(selecting&&target.isBlank())selectedIds.intersect(ids.toSet()).toList() else listOf(target).filter{it.isNotBlank()}
-        action="";busy=true
+        if(disabled)return
+        val allowed=if(inTrash)setOf("restore","delete") else setOf("return","trash")
+        if(operation !in allowed)return
+        val currentIds=ids.toSet()
+        val batch=if(selecting&&target.isBlank())selectedIds.intersect(currentIds).toList() else listOf(target).filter{it in currentIds}
+        action=""
+        if(batch.isEmpty())return
+        busy=true
         scope.launch{
             var succeeded=0
             var lastError=""
@@ -113,6 +119,7 @@ import kotlinx.coroutines.launch
     }
     fun toggleFavorite(id:String){privateFavorites=if(id in privateFavorites)privateFavorites-id else privateFavorites+id;vault.saveFavoriteIds(privateFavorites)}
     fun exportForExternal(edit:Boolean){
+        if(disabled||inTrash||target !in activeIds)return
         val id=target;action="";busy=true
         scope.launch{
             try{
@@ -152,7 +159,7 @@ import kotlinx.coroutines.launch
                 item(key="day:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=10.dp,bottom=4.dp))}
                 itemsIndexed(entries,key={_,entry->entry.id}){index,entry->
                     val id=entry.id
-                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,selected=id in selectedIds,selectionMode=selecting,onLong={toggleSelected(id)},onView={if(selecting)toggleSelected(id)else{viewing=id;failure=""}},onReturn={target=id;action=if(inTrash)"restore" else "return"},onDelete={target=id;action=if(inTrash)"delete" else "trash"},inTrash=inTrash)
+                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=0,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,selected=id in selectedIds,selectionMode=selecting,onLong={toggleSelected(id)},onView={if(selecting)toggleSelected(id)else{viewing=id;failure=""}},onReturn={target=id;action=if(inTrash)"restore" else "return"},onDelete={target=id;action=if(inTrash)"delete" else "trash"},inTrash=inTrash)
                 }
             }
         }

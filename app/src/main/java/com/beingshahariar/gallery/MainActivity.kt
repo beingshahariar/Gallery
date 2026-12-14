@@ -281,7 +281,7 @@ class MainActivity : FragmentActivity() {
         var home by remember { mutableStateOf(repo.prefs.getString("home","Albums") ?: "Albums") }
         var tab by rememberSaveable { mutableStateOf(home) }
         var screen by rememberSaveable { mutableStateOf("") }
-        var parent by rememberSaveable { mutableStateOf("") }
+        var backStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
         var navDirection by remember { mutableIntStateOf(1) }
         val pageState=rememberSaveableStateHolder()
         var theme by remember { mutableStateOf(repo.prefs.getString("theme","System") ?: "System") }
@@ -352,14 +352,19 @@ class MainActivity : FragmentActivity() {
         fun saveSmart(value: Map<String,Set<String>>) { smart=value;repo.writeMap("smartCollections",value) }
         fun saveAlbums(value: Map<String,Set<String>>) { albums=value;repo.writeMap("albums",value) }
         fun saveTrashTags(value: Map<String,Set<String>>) { trashedTags=value;repo.writeMap("trashedTags",value) }
-        fun open(name:String, from:String="") { navDirection=1;parent=from;screen=name;selected=emptySet();selecting=false;query="" }
+        fun open(name:String, from:String="") {
+            if(name==screen)return
+            navDirection=1
+            backStack=ArrayList(GalleryRules.pushRoute(backStack,screen,from,name))
+            screen=name;selected=emptySet();selecting=false;query=""
+        }
         fun closeViewer(){if(!closingViewer&&!vaultTransferBusy){closingViewer=true}}
         fun back() {
             when {
                 mediaOperation.isNotEmpty() -> Unit
                 viewer.isNotEmpty() -> closeViewer()
                 selecting -> { selecting=false;selected=emptySet() }
-                screen.isNotEmpty() -> { navDirection=-1;if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++};screen=parent;parent="" }
+                screen.isNotEmpty() -> { navDirection=-1;if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++};screen=backStack.lastOrNull().orEmpty();backStack=ArrayList(backStack.dropLast(1));query="" }
                 tab!=home -> {navDirection=if(tabs.indexOf(home)>tabs.indexOf(tab))1 else -1;tab=home}
                 else -> moveTaskToBack(true)
             }
@@ -421,8 +426,9 @@ class MainActivity : FragmentActivity() {
             if(hasAccess) {
                 try { val fresh=repo.load(false);val freshTrash=repo.load(true);media=fresh;trash=freshTrash }
                 catch(e:CancellationException){throw e}
+                catch(e:SecurityException){media=emptyList();trash=emptyList();viewer=emptyList();selected=emptySet();selecting=false;notice="Media access changed. Check Gallery permissions."}
                 catch(e:Exception) { notice="Unable to load media: "+e.localizedMessage }
-            } else { media=emptyList();trash=emptyList() }
+            } else { media=emptyList();trash=emptyList();viewer=emptyList();selected=emptySet();selecting=false }
         }
         LaunchedEffect(notice) { if(notice.isNotBlank()) { delay(2000);notice="" } }
         LaunchedEffect(resultMessage) { if(resultMessage.isNotBlank()) { notice=resultMessage;resultMessage="" } }
@@ -443,7 +449,7 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(route,tempTarget){if(route=="Temporary"||tempTarget!=null)while(true){clock=System.currentTimeMillis();delay(1000)}}
         LaunchedEffect(route){
             if(route=="Private Vault"){vaultScreenActive=true;secureWindow()}
-            else if(vaultScreenActive){vaultUnlocked=false;delay(150);vaultScreenActive=false;secureWindow()}
+            else if(vaultScreenActive){vaultUnlocked=false;delay(GalleryMotion.Navigate.toLong()+100L);vaultScreenActive=false;secureWindow()}
         }
         fun visibleFor(route:String):List<MediaItem> = when {
             route=="Trash" -> trash
@@ -535,7 +541,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.18 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.19 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -555,7 +561,7 @@ class MainActivity : FragmentActivity() {
                                     Banner("All Media",media.size,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)}){open("All Media")}
                                     Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
                                     CollectionSection("Albums",pageLayout,remember(albumTiles,media,coverChoices){val byKey=media.associateBy{it.key};albumTiles.map{tile->tile.copy(cover=coverChoices[tile.key]?.firstNotNullOfOrNull{byKey[it]}?:tile.cover)}},modifier=Modifier.weight(1f),onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){tile->
-                                        if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen=""}else open(tile.route)
+                                        if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen="";backStack=arrayListOf()}else open(tile.route)
                                     }
                                 }
                                 "SnapKit" -> Column(Modifier.fillMaxSize()) {
@@ -653,7 +659,7 @@ class MainActivity : FragmentActivity() {
                         tabs.forEachIndexed { i,t ->
                             val interaction=remember{MutableInteractionSource()}
                             val tileColor by animateColorAsState(if(tab==t)galleryTileColor() else Color.Transparent,tween(260,easing=GalleryMotion.Ease),label="navTileColor")
-                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(tileColor),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=Color.Transparent,selectedIconColor=MaterialTheme.colorScheme.onPrimary,selectedTextColor=MaterialTheme.colorScheme.onPrimary,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
+                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(tileColor),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;backStack=arrayListOf();selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=Color.Transparent,selectedIconColor=MaterialTheme.colorScheme.onPrimary,selectedTextColor=MaterialTheme.colorScheme.onPrimary,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
                     }
@@ -792,7 +798,7 @@ class MainActivity : FragmentActivity() {
                 val action=confirm
                 val name=screen.removePrefix("Tag:")
                 val chosen=selected.toSet()
-                fun moveTag(){saveTrashTags(trashedTags+(name to tags[name].orEmpty()));saveTags(tags-name);open("Trash")}
+                fun moveTag(){saveTrashTags(trashedTags+(name to tags[name].orEmpty()));saveTags(tags-name);screen=backStack.lastOrNull().orEmpty();backStack=ArrayList(backStack.dropLast(1));open("Trash")}
                 fun restoreTags(names:Set<String>){val restored=trashedTags.filterKeys{it in names};saveTags(tags+restored.mapValues{(key,value)->tags[key].orEmpty()+value});saveTrashTags(trashedTags-names)}
                 val chosenTags=chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet()
                 val batch=when(action){
@@ -850,7 +856,7 @@ class MainActivity : FragmentActivity() {
             if(dateSections)item(key="date:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),Modifier.padding(top=10.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)}
             itemsIndexed(group,key={_,item->item.key}){index,item->
                 val interaction=remember{MutableInteractionSource()}
-                val waveDelay=(index%6)*22
+                val waveDelay=0 // Avoid repeated staggered fades during ordinary lazy scrolling.
                 val placement=Modifier.animateItem(fadeInSpec=tween(180,delayMillis=waveDelay,easing=GalleryMotion.Ease),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(210,delayMillis=waveDelay,easing=GalleryMotion.ExitEase))
                 val selectedNow=item.key in selected
                 Card(placement.galleryPress(interaction,pressedScale=.975f).combinedClickable(interactionSource=interaction,indication=LocalIndication.current,onClick={onClick(item)},onLongClick={onLong(item)})){

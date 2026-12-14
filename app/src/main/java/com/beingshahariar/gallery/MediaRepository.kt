@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -26,8 +28,11 @@ class MediaRepository(private val context: Context) {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, if (trash) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE)
         }
         val result = mutableListOf<MediaItem>()
-        context.contentResolver.query(files, columns, args, null)?.use { cursor ->
+        val coroutine=currentCoroutineContext()
+        val queried=context.contentResolver.query(files, columns, args, null) ?: error("Media provider unavailable")
+        queried.use { cursor ->
             while (cursor.moveToNext()) {
+                coroutine.ensureActive()
                 val video = cursor.getInt(3) == 3
                 val volume = cursor.getString(6) ?: "external"
                 val base = if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume)

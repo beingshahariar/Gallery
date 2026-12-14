@@ -53,7 +53,7 @@ internal fun videoTime(ms:Int):String{
 @Composable internal fun GalleryZoomPhoto(item:MediaItem,modifier:Modifier=Modifier,refreshKey:Int=0,onTap:()->Unit,onZoomChanged:(Boolean)->Unit){
     val context=LocalContext.current
     val currentTap by rememberUpdatedState(onTap)
-    val request=remember(item.uri,refreshKey){ImageRequest.Builder(context).data(item.uri).memoryCacheKey(item.key+":"+refreshKey).crossfade(120).build()}
+    val request=remember(item.uri,item.modified,item.bytes,refreshKey){ImageRequest.Builder(context).data(item.uri).memoryCacheKey(item.key+":"+item.modified+":"+item.bytes+":"+refreshKey).crossfade(120).build()}
     var zoom by remember(item.key){mutableFloatStateOf(1f)}
     var offset by remember(item.key){mutableStateOf(Offset.Zero)}
     var bounds by remember{mutableStateOf(androidx.compose.ui.unit.IntSize.Zero)}
@@ -112,7 +112,7 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
     val shouldPlay by rememberUpdatedState(active)
     val currentTap by rememberUpdatedState(onTap)
     fun pause(){if(!released&&prepared){runCatching{player.pause()};playing=false}}
-    fun resume(){if(!released&&prepared&&shouldPlay&&foreground){runCatching{player.start()}.onSuccess{playing=true}}}
+    fun resume(){if(!released&&prepared&&error.isBlank()&&shouldPlay&&foreground){runCatching{player.start()}.onSuccess{playing=true}}}
     fun seek(ms:Int){if(!released&&prepared){val p=ms.coerceIn(0,duration);runCatching{player.seekTo(p.toLong(),MediaPlayer.SEEK_CLOSEST_SYNC)};position=p}}
     DisposableEffect(player){
         player.setOnPreparedListener{p->
@@ -120,7 +120,7 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
         }
         player.setOnVideoSizeChangedListener{_,w,h->if(w>0&&h>0)ratio=w.toFloat()/h}
         player.setOnCompletionListener{playing=false;position=duration}
-        player.setOnErrorListener{_,_,_->error="Unable to play this video. The original file has not been changed.";playing=false;true}
+        player.setOnErrorListener{_,_,_->error="Unable to play this video. The original file has not been changed.";playing=false;prepared=false;true}
         try{
             if(source!=null)player.setDataSource(source)else if(uri!=null)player.setDataSource(context,uri)else error("No video source")
             player.prepareAsync()
@@ -139,8 +139,8 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
         }
     }
     LaunchedEffect(active){if(!active)pause()}
-    LaunchedEffect(player,prepared){
-        while(prepared&&!released){
+    LaunchedEffect(player,prepared,foreground,active){
+        while(prepared&&!released&&foreground&&active){
             if(!dragging){runCatching{player.currentPosition}.onSuccess{position=it.coerceAtLeast(0)};runCatching{player.isPlaying}.onSuccess{playing=it}}
             delay(200)
         }

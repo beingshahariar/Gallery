@@ -9,6 +9,12 @@ object GalleryRules {
         val a=tabs.indexOf(from); val b=tabs.indexOf(to)
         return if(a<0||b<0)null else b.compareTo(a)
     }
+    /** Store detail history only; root tabs remain managed by the caller. */
+    fun pushRoute(history:List<String>,current:String,requestedParent:String,target:String):List<String>{
+        val parent=current.ifBlank{requestedParent}
+        if(parent.isBlank()||parent==target||parent in tabs||history.lastOrNull()==parent)return history
+        return history+parent
+    }
     fun layoutChoice(default:String,overrides:Map<String,String>,page:String):String = overrides[page]?:default
     val delays = listOf(0L, 10000L, 30000L, 60000L, 300000L, 900000L)
     fun shouldLock(enabled: Boolean, elapsed: Long, delay: Long) = enabled && elapsed >= delay

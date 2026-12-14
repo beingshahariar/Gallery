@@ -1,7 +1,12 @@
 # Gallery
 
-Native Android gallery, written in Kotlin and Jetpack Compose. Offline-first media browsing and screenshot organization.
+Native Kotlin/Jetpack Compose gallery, optimized for Google Pixel 8 and newer Pixel devices. Offline-first browsing, screenshot organization, independent saved layouts and encrypted Private Vault with separate Trash.
 
-Development snapshot: not yet a verified production release. See docs/RELEASE_CHECKLIST.md. The Android build workflow compiles, lints and uploads a debug APK artifact on main. Publishing is a separate manual action requiring a stable signing key and completed device acceptance tests.
+[Testing APK releases](https://github.com/beingshahariar/Gallery/releases) — ARM64 recommended on Pixel. These are debug-signed testing releases, not production-certified builds. Never uninstall with unbacked-up private media (including Private Trash); uninstall destroys the local encryption key. Restore private Trash items to Vault first and export to a safe location. Signing keys vary between historical builds.
 
-Build with JDK 17, Gradle 8.9 and Android SDK 35: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest.
+Build with JDK 17, Gradle 8.13 and Android SDK 36:
+```sh
+gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+```
+
+Main CI runs compilation, lint and unit tests, then verifies and publishes testing APKs and SHA-256 checksums. See [release checklist](docs/RELEASE_CHECKLIST.md) and [audit findings](docs/ENGINEERING_AUDIT.md).
