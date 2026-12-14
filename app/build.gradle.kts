@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "com.beingshahariar.gallery"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.beingshahariar.gallery"
         minSdk = 30
@@ -43,7 +43,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
-    implementation("androidx.compose.material3:material3:1.5.0")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha18")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.biometric:biometric:1.1.0")
