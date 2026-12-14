@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.1-debug
+          name: Gallery-v1.0.2-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
   publish_test:
@@ -40,13 +40,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-1-release
+      group: gallery-v1-0-2-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.1-debug
+          name: Gallery-v1.0.2-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -54,20 +54,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.1"' app/build.gradle.kts
-          grep -Fq 'versionCode = 2' app/build.gradle.kts
-          if gh release view v1.0.1 >/dev/null 2>&1; then
-            echo 'v1.0.1 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.2"' app/build.gradle.kts
+          grep -Fq 'versionCode = 3' app/build.gradle.kts
+          if gh release view v1.0.2 >/dev/null 2>&1; then
+            echo 'v1.0.2 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-debug.apk Gallery-v1.0.1.apk
-          test -s Gallery-v1.0.1.apk
+          cp verified-apk/app-debug.apk Gallery-v1.0.2.apk
+          test -s Gallery-v1.0.2.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.1.apk
-          sha256sum Gallery-v1.0.1.apk > Gallery-v1.0.1.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.2.apk
+          sha256sum Gallery-v1.0.2.apk > Gallery-v1.0.2.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.1 — phone-testing update
+          ## Gallery v1.0.2 — motion and responsiveness update
+
+          - Shared motion system across all tabs and collection screens, directional Back transitions, smoother photo viewer entry and exit, subtle press feedback, animated selection and Trash layout changes, editor and protected Vault dialog motion.
+          - Scroll position restoration across pages; adjacent photos are prepared for swiping; media filtering is cached and screenshot scanning batches UI updates to reduce work on the main thread.
+          - Native fingerprint/PIN system animation remains controlled by Android. Frame pacing and real-device visual quality still need testing.
+          
 
           - Grid/Card layout switch is now restricted to Trash.
           - Photo viewer actions are evenly distributed, including direct Private Vault import.
@@ -78,5 +83,5 @@ jobs:
 
           This is a debug-signed phone-testing build, not a production security certification. CI compilation, lint and unit tests passed; real-device and vault security testing are still needed. Do not put irreplaceable media in the test vault. The debug signing certificate may differ from v1.0.0, so an in-place update may fail. Do not uninstall an existing Gallery installation until private images have been safely exported and backed up; uninstalling can destroy the vault key. v1.0.0 remains available separately.
           NOTES
-          gh release create v1.0.1 Gallery-v1.0.1.apk Gallery-v1.0.1.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.1' --latest --notes-file notes.md
-          gh release view v1.0.1 --json url,isDraft,assets
+          gh release create v1.0.2 Gallery-v1.0.2.apk Gallery-v1.0.2.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.2' --latest --notes-file notes.md
+          gh release view v1.0.2 --json url,isDraft,assets
