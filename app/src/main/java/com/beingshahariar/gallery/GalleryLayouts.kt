@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import java.time.Instant
@@ -114,10 +117,16 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 }
 /** Shared accent header: count belongs to the title, actions occupy the right edge. */
 @Composable internal fun MediaSummaryHeader(title:String,count:Int,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onSearch:()->Unit,onTrash:()->Unit,onOpen:(()->Unit)?=null,onDefaultLayout:(()->Unit)?=null){
-    Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){
-        Column(Modifier.weight(1f).then(if(onOpen!=null)Modifier.galleryClickable(onOpen) else Modifier).padding(end=4.dp,top=4.dp,bottom=4.dp)){
-            Text(title,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
-            Text(count.toString()+" items",style=MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().padding(start=12.dp,end=2.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){
+        val glyph=when(title){"Albums"->Icons.Default.Folder;"SnapKit"->Icons.Default.DocumentScanner;else->Icons.Default.PhotoLibrary}
+        Row(Modifier.weight(1f).then(if(onOpen!=null)Modifier.galleryClickable(onOpen) else Modifier).padding(end=2.dp,top=4.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Icon(glyph,null,Modifier.size(23.dp))
+            val labelStyle=MaterialTheme.typography.labelSmall
+            Text(buildAnnotatedString{
+                append(title)
+                append(" · ")
+                withStyle(SpanStyle(fontSize=labelStyle.fontSize,fontWeight=labelStyle.fontWeight)){append(count.toString()+" items")}
+            },style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
         IconButton(onSearch){Icon(Icons.Default.Search,"Search")}
         IconButton(onTrash){Icon(Icons.Default.DeleteOutline,"Trash")}
@@ -126,7 +135,7 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 }
 @Composable internal fun PhotosSummary(media:List<MediaItem>,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onSearch:()->Unit,onTrash:()->Unit,onDefaultLayout:()->Unit){
     val counts=remember(media){listOf(media.count{!it.video&&!it.screenshot},media.count{it.video},media.count{it.screenshot})}
-    Surface(color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Surface(color=galleryTileColor(),contentColor=galleryTileContentColor(),shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
         Column{
             MediaSummaryHeader("All Media",media.size,layout,onLayout,onSearch,onTrash,onDefaultLayout=onDefaultLayout)
             Row(Modifier.fillMaxWidth().padding(start=16.dp,end=12.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){

@@ -17,6 +17,10 @@ object GalleryRules {
     }
     /** Physical folders and SnapKit smart folders use one reversible media-trash action. */
     fun collectionTrashDirect(key:String):Boolean = key.startsWith("folder:")||key.startsWith("smart:")
+    fun shareMime(types:List<String>):String {
+        val categories=types.map{it.substringBefore('/')}.toSet()
+        return when(categories){setOf("image")->"image/*";setOf("video")->"video/*";else->"*/*"}
+    }
     fun layoutChoice(default:String,overrides:Map<String,String>,page:String):String = overrides[page]?:default
     val delays = listOf(0L, 10000L, 30000L, 60000L, 300000L, 900000L)
     fun shouldLock(enabled: Boolean, elapsed: Long, delay: Long) = enabled && elapsed >= delay

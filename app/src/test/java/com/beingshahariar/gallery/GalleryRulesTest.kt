@@ -2,6 +2,12 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun shareMimeSupportsMixedMedia(){
+        assertEquals("image/*",GalleryRules.shareMime(listOf("image/jpeg","image/png")))
+        assertEquals("video/*",GalleryRules.shareMime(listOf("video/mp4")))
+        assertEquals("*/*",GalleryRules.shareMime(listOf("image/jpeg","video/mp4")))
+        assertEquals("*/*",GalleryRules.shareMime(emptyList()))
+    }
     @Test fun folderTrashHasSingleAction(){
         assertTrue(GalleryRules.collectionTrashDirect("folder:external_primary:DCIM/Camera"))
         assertTrue(GalleryRules.collectionTrashDirect("smart:Documents"))

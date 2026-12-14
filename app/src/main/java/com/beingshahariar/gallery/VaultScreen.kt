@@ -118,6 +118,25 @@ import kotlinx.coroutines.launch
         }
     }
     fun toggleFavorite(id:String){privateFavorites=if(id in privateFavorites)privateFavorites-id else privateFavorites+id;vault.saveFavoriteIds(privateFavorites)}
+    fun exportSelectedForShare(){
+        if(disabled||inTrash)return
+        val batch=selectedIds.intersect(activeIds.toSet()).toList()
+        action=""
+        if(batch.isEmpty())return
+        busy=true
+        scope.launch{
+            val copies=mutableListOf<android.net.Uri>()
+            try{
+                for(id in batch){
+                    copies.add(vault.export(id))
+                    onExport()
+                }
+                shareMedia(context,copies,copies.map{context.contentResolver.getType(it)?:"application/octet-stream"})
+                onNotice(copies.size.toString()+" public copies created; originals remain private")
+            }catch(e:CancellationException){throw e}catch(e:Exception){report(e);onNotice(copies.size.toString()+" public copies saved before failure; originals remain private")}
+            finally{busy=false}
+        }
+    }
     fun exportForExternal(edit:Boolean){
         if(disabled||inTrash||target !in activeIds)return
         val id=target;action="";busy=true
@@ -165,7 +184,7 @@ import kotlinx.coroutines.launch
         }
     }
     Box(Modifier.align(Alignment.BottomCenter)){
-        SelectionActionBar(visible=selecting,count=selectedIds.size,trash=inTrash,privateMode=true,onAll={if(!disabled)selectedIds=sections.flatMap{it.second}.map{it.id}.toSet()},onRestore={if(!disabled){target="";action=if(inTrash)"restore" else "return"}},onDelete={if(!disabled){target="";action=if(inTrash)"delete" else "trash"}},onCancel={if(!disabled){selecting=false;selectedIds=emptySet()}})
+        SelectionActionBar(visible=selecting,count=selectedIds.size,trash=inTrash,privateMode=true,onAll={if(!disabled)selectedIds=sections.flatMap{it.second}.map{it.id}.toSet()},onRestore={if(!disabled){target="";action=if(inTrash)"restore" else "return"}},onDelete={if(!disabled){target="";action=if(inTrash)"delete" else "trash"}},onCancel={if(!disabled){selecting=false;selectedIds=emptySet()}},onShare=if(!inTrash){{if(!disabled){target="";action="shareBatch"}}}else null,mediaActionsEnabled=!disabled&&selectedIds.isNotEmpty())
     }
     }
     if(choosing){
@@ -205,7 +224,9 @@ import kotlinx.coroutines.launch
     }
     if(action.isNotBlank()){
         val external=action=="share"||action=="edit"
-        if(external){
+        if(action=="shareBatch"){
+            MediaActionSheet(action=MediaSheetAction.Restore,count=selectedIds.intersect(activeIds.toSet()).size,onDismiss={action=""},onConfirm={exportSelectedForShare()},titleOverride="Share public copies?",primaryOverride="Create copies & share",descriptionOverride="Selected files will be copied outside Private Vault before sharing. The encrypted originals remain private. Copies remain public even if sharing is cancelled.")
+        }else if(external){
             val edit=action=="edit"
             MediaActionSheet(action=MediaSheetAction.Restore,count=1,onDismiss={action=""},onConfirm={exportForExternal(edit)},titleOverride=if(edit)"Edit public copy?" else "Share public copy?",primaryOverride=if(edit)"Create copy & edit" else "Create copy & share",descriptionOverride="A public copy will be created outside Private Vault. The encrypted original stays in Vault.")
         }else {
@@ -307,7 +328,7 @@ import kotlinx.coroutines.launch
             GalleryTopBar(title={Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton(onClose,enabled=enabled){Icon(Icons.Default.ArrowBack,"Back")}},accent=true)
         }
         AnimatedVisibility(visible,Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(180))+slideOutVertically(tween(250,easing=GalleryMotion.Ease)){it}){
-            Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.fillMaxWidth().padding(8.dp)){
+            Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=galleryTileContentColor(),modifier=Modifier.fillMaxWidth().padding(8.dp)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
                     if(!inTrash){
                     ViewerAction(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",onFavorite,Modifier.weight(1f),accent=true,enabled=enabled&&ready,active=favorite)

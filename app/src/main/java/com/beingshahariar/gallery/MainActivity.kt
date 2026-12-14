@@ -309,6 +309,7 @@ class MainActivity : FragmentActivity() {
         var smart by remember { mutableStateOf(repo.readMap("smartCollections")) }
         var smartOverrides by remember { mutableStateOf(repo.readMap("smartOverrides")) }
         var smartAssign by remember { mutableStateOf(false) }
+        var batchMove by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
         var smartName by remember { mutableStateOf("") }
         var albums by remember { mutableStateOf(repo.readMap("albums")) }
         var trashedTags by remember { mutableStateOf(repo.readMap("trashedTags")) }
@@ -541,7 +542,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.20 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.21 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -558,14 +559,14 @@ class MainActivity : FragmentActivity() {
                                     GalleryRules.delays.forEach{ms->ListItem(headlineContent={Text(delayLabel(ms))},trailingContent={RadioButton(delayMs==ms,{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})},modifier=Modifier.galleryClickable{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})}
                                 }
                                 "Albums" -> Column(Modifier.fillMaxSize()) {
-                                    Banner("All Media",media.size,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)}){open("All Media")}
+                                    Banner("Albums",media.size,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)}){open("All Media")}
                                     Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
                                     CollectionSection("Albums",pageLayout,remember(albumTiles,media,coverChoices){val byKey=media.associateBy{it.key};albumTiles.map{tile->tile.copy(cover=coverChoices[tile.key]?.firstNotNullOfOrNull{byKey[it]}?:tile.cover)}},modifier=Modifier.weight(1f),onAction={tile,action->collectionName=tile.title;collectionAction=action;collectionTarget=tile}){tile->
                                         if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen="";backStack=arrayListOf()}else open(tile.route)
                                     }
                                 }
                                 "SnapKit" -> Column(Modifier.fillMaxSize()) {
-                                    Banner("All Screenshots",screenshots.size,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)}){open("All Screenshots")}
+                                    Banner("SnapKit",screenshots.size,pageLayout,{setPageLayout(page,it)},onSearch={open("Search")},onTrash={open("Trash")},onDefaultLayout={resetPageLayout(page)}){open("All Screenshots")}
                                     Shortcuts(listOf("Search Text","Tags","Favorites","Temporary"),listOf(Icons.Default.Search,Icons.Default.Label,Icons.Default.Favorite,Icons.Default.Schedule)){i->open(listOf("Search Text","Screenshot Tags","Screenshot Favorites","Temporary")[i])}
                                     val organizeControl: @Composable ()->Unit = { FilledTonalButton(enabled=!busy&&hasAccess,onClick={
                                         busy=true;scanStatus="Reading screenshot library…"
@@ -659,13 +660,24 @@ class MainActivity : FragmentActivity() {
                         tabs.forEachIndexed { i,t ->
                             val interaction=remember{MutableInteractionSource()}
                             val tileColor by animateColorAsState(if(tab==t)galleryTileColor() else Color.Transparent,tween(260,easing=GalleryMotion.Ease),label="navTileColor")
-                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(tileColor),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;backStack=arrayListOf();selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=Color.Transparent,selectedIconColor=MaterialTheme.colorScheme.onPrimary,selectedTextColor=MaterialTheme.colorScheme.onPrimary,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
+                            NavigationBarItem(selected=tab==t,modifier=Modifier.padding(horizontal=2.dp,vertical=4.dp).clip(MaterialTheme.shapes.large).background(tileColor),onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;backStack=arrayListOf();selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)galleryTileContentColor() else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=Color.Transparent,selectedIconColor=galleryTileContentColor(),selectedTextColor=galleryTileContentColor(),unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
                     }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)){
-                    SelectionActionBar(visible=selecting,count=selected.size,trash=route=="Trash",onAll={selected=(visible.map{it.key}+if(route=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()},onRestore={confirm="restoreSelected"},onDelete={confirm=if(route=="Trash")"deleteSelected" else "trashSelected"},onCancel={selecting=false;selected=emptySet()},onSmart=if(route=="Unsorted"||route=="All Screenshots"||route.startsWith("Smart:")){ {smartName="";smartAssign=true} }else null)
+                    val selectedMedia=remember(visible,selected){visible.filter{it.key in selected}}
+                    SelectionActionBar(visible=selecting,count=selected.size,trash=route=="Trash",
+                        onAll={selected=(visible.map{it.key}+if(route=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()},
+                        onRestore={confirm="restoreSelected"},onDelete={confirm=if(route=="Trash")"deleteSelected" else "trashSelected"},onCancel={selecting=false;selected=emptySet()},
+                        onSmart=if(route!="Trash"){{if(selectedMedia.isNotEmpty()&&mediaOperation.isEmpty()){
+                            if(route=="Unsorted"||route=="All Screenshots"||route.startsWith("Smart:")){smartName="";smartAssign=true}
+                            else batchMove=selectedMedia
+                        }}}else null,
+                        onShare=if(route!="Trash"){{if(selectedMedia.isNotEmpty())try{
+                            shareMedia(this@MainActivity,selectedMedia.map{it.uri},selectedMedia.map{if(it.video)"video/*" else "image/*"})
+                        }catch(e:Exception){notice=e.localizedMessage?:"Unable to share selected media"}}}else null,
+                        mediaActionsEnabled=selectedMedia.isNotEmpty()&&mediaOperation.isEmpty())
                 }
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp).padding(bottom=(if(screen.isBlank())88.dp else 0.dp)+selectionPadding)){GalleryNotice(mediaOperation.ifBlank{notice})}
                 }
@@ -696,12 +708,11 @@ class MainActivity : FragmentActivity() {
                         GalleryTopBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},accent=true)
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
-                        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
+                        Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=galleryTileContentColor(),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
                                 ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),accent=true,active=item.key in favorites)
                                 ViewerAction(Icons.Default.Share,"Share",{
-                                    val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    startActivity(Intent.createChooser(send,"Share"))
+                                    try{shareMedia(this@MainActivity,listOf(item.uri),listOf(if(item.video)"video/*" else "image/*"))}catch(e:Exception){notice=e.localizedMessage?:"Unable to share media"}
                                 },Modifier.weight(1f),accent=true)
                                 if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f),accent=true)
                                 ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),accent=true,enabled=!vaultTransferBusy)
@@ -731,6 +742,10 @@ class MainActivity : FragmentActivity() {
             }
             }
             if(viewer.isNotEmpty())return@GalleryExpressiveTheme
+            if(batchMove.isNotEmpty()){
+                val batch=batchMove
+                CollectionMoveSheet(batch,media,onDismiss={batchMove=emptyList()},onMove={destination->batchMove=emptyList();moveFolderMedia(batch,destination)})
+            }
             singleMediaTarget?.let{item->
                 val action=singleMediaAction
                 val dismiss={singleMediaTarget=null;singleMediaAction=""}
@@ -844,7 +859,7 @@ class MainActivity : FragmentActivity() {
     private fun delayLabel(ms:Long)=when(ms){0L->"Immediately";10000L->"After 10 seconds";30000L->"After 30 seconds";60000L->"After 1 minute";300000L->"After 5 minutes";else->"After 15 minutes"}
 }
 @Composable private fun Banner(name:String,count:Int,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onSearch:()->Unit,onTrash:()->Unit,onDefaultLayout:()->Unit,click:()->Unit){
-    Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Surface(shape=MaterialTheme.shapes.extraLarge,color=galleryTileColor(),contentColor=galleryTileContentColor(),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
         MediaSummaryHeader(name,count,layout,onLayout,onSearch,onTrash,onOpen=click,onDefaultLayout=onDefaultLayout)
     }
 }
@@ -916,7 +931,7 @@ class MainActivity : FragmentActivity() {
 
 @Composable internal fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false,accent:Boolean=false){
     val interaction=remember{MutableInteractionSource()}
-    val foreground=if(accent)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val foreground=if(accent)galleryTileContentColor() else MaterialTheme.colorScheme.onSurface
     val tint=if(!enabled)foreground.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive&&!accent)MaterialTheme.colorScheme.error else foreground
     Column(modifier.heightIn(min=76.dp).galleryPress(interaction,enabled,.92f).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=LocalIndication.current,onClick=onClick).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Surface(shape=MaterialTheme.shapes.extraLarge,color=if(active)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,modifier=Modifier.size(width=44.dp,height=36.dp)){
