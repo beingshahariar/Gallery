@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -241,7 +242,7 @@ class EncryptedVault(private val context:Context){
             }finally{p.bytes.fill(0)}
         }catch(e:CancellationException){throw e}catch(e:Exception){report(e)}
     }
-    Column(Modifier.fillMaxSize().padding(8.dp)){
+    Column(Modifier.fillMaxSize().galleryEntrance().padding(8.dp)){
         Text("Private Vault",style=MaterialTheme.typography.headlineSmall)
         Text("Encrypted on this device • AES-256-GCM",style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(vertical=4.dp))
         Text("Copy keeps the original. Move encrypts and verifies the image before Android asks to permanently remove the public original. Keep a separate backup of important photos; uninstalling Gallery can destroy the vault key. Images up to 64 MB.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=8.dp))
@@ -273,7 +274,8 @@ class EncryptedVault(private val context:Context){
             else LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.height(330.dp),verticalArrangement=Arrangement.spacedBy(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 items(media,key={it.key}){item->
                     val selected=item.key in chosen
-                    Card(onClick={chosen=if(selected)chosen-item.key else chosen+item.key}){
+                    val interaction=remember{MutableInteractionSource()}
+                    Card(onClick={chosen=if(selected)chosen-item.key else chosen+item.key},modifier=Modifier.galleryPress(interaction),interactionSource=interaction){
                         Box{
                             AsyncImage(item.uri,item.name,Modifier.fillMaxWidth().aspectRatio(1f),contentScale=ContentScale.Crop)
                             Checkbox(selected,{v->chosen=if(v)chosen+item.key else chosen-item.key},modifier=Modifier.align(Alignment.TopEnd))
