@@ -48,7 +48,7 @@ private data class VaultMetadata(val name:String,val mime:String)
 class EncryptedVault(private val context:Context){
     private val folder=File(context.noBackupFilesDir,"vault").apply{mkdirs()}
     private val maxImageBytes=64L*1024*1024
-    private val maxBytes=512L*1024*1024
+    private val maxBytes=4L*1024*1024*1024
     private val blockSize=256*1024
     private val magic=0x47563032
     @Synchronized private fun key():SecretKey{
@@ -323,7 +323,7 @@ class EncryptedVault(private val context:Context){
     Column(Modifier.fillMaxSize().galleryEntrance().padding(8.dp)){
         Text("Private Vault",style=MaterialTheme.typography.headlineSmall)
         Text("Encrypted on this device • AES-256-GCM",style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(vertical=4.dp))
-        Text("Copy keeps the original. Move encrypts and verifies media before Android asks to permanently remove the public original. Keep a separate backup; uninstalling Gallery can destroy the vault key. Images up to 64 MB; videos up to 512 MB.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=8.dp))
+        Text("Copy keeps the original. Move encrypts and verifies media before Android asks to permanently remove the public original. Keep a separate backup; uninstalling Gallery can destroy the vault key. Images up to 64 MB; videos up to 4 GB.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=8.dp))
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Button({choosing=true;chosen=emptySet()},enabled=!busy&&!transferBusy){Text("Add media")}
             OutlinedButton(onReauthenticate,enabled=!busy&&!transferBusy){Text("Unlock again")}

@@ -80,9 +80,11 @@ jobs:
           - Temporary screenshots have a persistent selectable deadline (30 seconds through 7 days). Expired items stay available for review; no silent deletion.
           - Tap photos or videos to hide/reveal viewer bars, pinch or double-tap photos to zoom, and fade/scale back to the retained gallery.
           - Smart Organization reuses unchanged confident results, retries unclassified screenshots and retains manual corrections.
+          - Files-inspired bottom confirmation sheets for Trash, Restore and permanent deletion, animated media removal/restore, and a full-width outlined Unlock button.
+          - Large videos use native streaming playback; encrypted Vault video storage supports up to 4 GiB with authenticated block streaming.
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
-          Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. Vault limits: images 64 MB, videos 512 MB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
+          Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. Vault limits: images 64 MB, videos 4 GiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
           gh release create v1.0.3 Gallery-v1.0.3.apk Gallery-v1.0.3-arm64.apk Gallery-v1.0.3.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.3' --latest --notes-file notes.md
           gh release view v1.0.3 --json url,isDraft,assets

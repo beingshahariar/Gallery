@@ -78,8 +78,9 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 @Composable internal fun MediaThumbnail(item:MediaItem,modifier:Modifier=Modifier){
     if(item.video){
         val context=androidx.compose.ui.platform.LocalContext.current
-        val bitmap by produceState<android.graphics.Bitmap?>(null,item.uri){
-            value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+        var bitmap by remember(item.uri){mutableStateOf<android.graphics.Bitmap?>(null)}
+        LaunchedEffect(item.uri){
+            bitmap=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                 runCatching{context.contentResolver.loadThumbnail(item.uri,android.util.Size(240,240),null)}.getOrNull()
             }
         }

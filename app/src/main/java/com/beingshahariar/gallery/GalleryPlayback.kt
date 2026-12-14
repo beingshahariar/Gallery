@@ -111,7 +111,7 @@ private fun Modifier.onSizeChangedCompat(callback:(androidx.compose.ui.unit.IntS
     val currentTap by rememberUpdatedState(onTap)
     fun pause(){if(!released&&prepared){runCatching{player.pause()};playing=false}}
     fun resume(){if(!released&&prepared&&shouldPlay){runCatching{player.start()}.onSuccess{playing=true}}}
-    fun seek(ms:Int){if(!released&&prepared){val p=ms.coerceIn(0,duration);runCatching{player.seekTo(p)};position=p}}
+    fun seek(ms:Int){if(!released&&prepared){val p=ms.coerceIn(0,duration);runCatching{player.seekTo(p.toLong(),MediaPlayer.SEEK_CLOSEST_SYNC)};position=p}}
     DisposableEffect(player){
         player.setOnPreparedListener{p->
             if(!released){prepared=true;duration=p.duration.coerceAtLeast(0);if(surface!=null)resume()}

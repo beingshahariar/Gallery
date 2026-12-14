@@ -384,7 +384,7 @@ class MainActivity : FragmentActivity() {
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
                         Icon(Icons.Default.Lock,null,Modifier.size(54.dp),tint=MaterialTheme.colorScheme.primary)
                         Text("Gallery Locked",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.padding(14.dp))
-                        OutlinedButton({authenticate()}){Text("Unlock")}
+                        OutlinedButton(onClick={authenticate()},modifier=Modifier.fillMaxWidth().padding(horizontal=32.dp,vertical=8.dp).heightIn(min=56.dp),shape=MaterialTheme.shapes.large){Text("Unlock",style=MaterialTheme.typography.titleMedium)}
                         if(authMessage.isNotBlank()) Text(authMessage,Modifier.padding(16.dp))
                     }
                 }
@@ -443,7 +443,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
                                     if(vaultUnlocked) VaultScreen(vault,media,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
-                                    else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Lock,null,Modifier.size(48.dp));Text("Private Vault Locked");OutlinedButton({openVault{}}){Text("Unlock")}}
+                                    else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Lock,null,Modifier.size(48.dp));Text("Private Vault Locked");OutlinedButton(onClick={openVault{}},modifier=Modifier.fillMaxWidth().padding(horizontal=32.dp,vertical=12.dp).heightIn(min=56.dp),shape=MaterialTheme.shapes.large){Text("Unlock",style=MaterialTheme.typography.titleMedium)}}
                                 }
                                 "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.galleryClickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
                                 "Auto Lock" -> {
@@ -598,7 +598,13 @@ class MainActivity : FragmentActivity() {
                     }
                     Box(Modifier.align(Alignment.BottomCenter).padding(bottom=if(chrome)88.dp else 12.dp)){GalleryNotice(notice)}
                 }
-                if(confirm=="viewerTrash") AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text("Move media to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
+                if(confirm=="viewerTrash"){
+                    val batch=list.filter{it.key in selected}
+                    MediaActionSheet(action=MediaSheetAction.Trash,count=batch.size,onDismiss={confirm=""},onConfirm={
+                        confirm=""
+                        changeMedia(batch,"trash",successMessage="Moved to Trash"){selected=emptySet();closeViewer()}
+                    })
+                }
                 if(vaultTransferBusy)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={},title={Text("Encrypting media")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
                 vaultTarget?.let{target->AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The selected media is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
 
@@ -624,19 +630,39 @@ class MainActivity : FragmentActivity() {
                 val chosen=selected.toSet()
                 fun moveTag(){saveTrashTags(trashedTags+(name to tags[name].orEmpty()));saveTags(tags-name);open("Trash")}
                 fun restoreTags(names:Set<String>){val restored=trashedTags.filterKeys{it in names};saveTags(tags+restored.mapValues{(key,value)->tags[key].orEmpty()+value});saveTrashTags(trashedTags-names)}
-                AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text(when(action){"tag"->"Move tag to Trash?";"empty","deleteSelected"->"Permanently delete selected items?";else->"Confirm action"})},text={Text(if(action=="tag")"Choose whether to keep the original screenshots." else "Android may ask for confirmation. Permanent deletion cannot be undone.")},confirmButton={TextButton({
-                    confirm=""
-                    when(action){
-                        "tag"->moveTag()
-                        "restoreAll"->changeMedia(trash,"restore"){restoreTags(trashedTags.keys)}
-                        "empty"->changeMedia(trash,"delete"){saveTrashTags(emptyMap())}
-                        "restoreSelected"->changeMedia(trash.filter{it.key in chosen},"restore"){restoreTags(chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet())}
-                        "deleteSelected"->changeMedia(trash.filter{it.key in chosen},"delete"){saveTrashTags(trashedTags-chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet())}
-                        "trashSelected"->changeMedia(visible.filter{it.key in chosen},"trash")
-                        else->if(action.startsWith("deleteTag:"))saveTrashTags(trashedTags-action.removePrefix("deleteTag:"))
-                    }
-                    selecting=false;selected=emptySet()
-                }){Text(if(action=="tag")"Move tag only" else "Confirm")}},dismissButton={Row{if(action=="tag")TextButton({confirm="";changeMedia(visible,"trash"){moveTag()}}){Text("Tag + screenshots")};TextButton({confirm=""}){Text("Cancel")}}})
+                val chosenTags=chosen.filter{it.startsWith("tag:")}.map{it.removePrefix("tag:")}.toSet()
+                val batch=when(action){
+                    "restoreAll","empty"->trash
+                    "restoreSelected","deleteSelected"->trash.filter{it.key in chosen}
+                    "trashSelected"->visible.filter{it.key in chosen}
+                    else->emptyList()
+                }
+                val tagCount=when(action){
+                    "restoreAll","empty"->trashedTags.size
+                    "restoreSelected","deleteSelected"->chosenTags.count{it in trashedTags}
+                    else->if(action.startsWith("deleteTag:"))1 else 0
+                }
+                val sheetAction=when(action){
+                    "restoreAll","restoreSelected"->MediaSheetAction.Restore
+                    "empty","deleteSelected"->MediaSheetAction.Delete
+                    else->if(action.startsWith("deleteTag:"))MediaSheetAction.Delete else MediaSheetAction.Trash
+                }
+                fun completeSelection(){selecting=false;selected=emptySet()}
+                if(action=="tag"){
+                    MediaActionSheet(action=MediaSheetAction.Trash,count=1,hasTags=true,onDismiss={confirm=""},onConfirm={confirm="";moveTag()},alternativeLabel="Move tag and screenshots",onAlternative={confirm="";changeMedia(visible,"trash"){moveTag()}},primaryOverride="Move tag only",descriptionOverride="Keep the screenshots in Gallery, or move the tag and its screenshots to Trash.")
+                }else{
+                    MediaActionSheet(action=sheetAction,count=batch.size+tagCount,hasTags=tagCount>0,onDismiss={confirm=""},onConfirm={
+                        confirm=""
+                        when(action){
+                            "restoreAll"->changeMedia(batch,"restore",successMessage="Restored from Trash"){restoreTags(trashedTags.keys);completeSelection()}
+                            "empty"->changeMedia(batch,"delete",successMessage="Permanently deleted"){saveTrashTags(emptyMap());completeSelection()}
+                            "restoreSelected"->changeMedia(batch,"restore",successMessage="Restored from Trash"){restoreTags(chosenTags);completeSelection()}
+                            "deleteSelected"->changeMedia(batch,"delete",successMessage="Permanently deleted"){saveTrashTags(trashedTags-chosenTags);completeSelection()}
+                            "trashSelected"->changeMedia(batch,"trash",successMessage="Moved to Trash"){completeSelection()}
+                            else->if(action.startsWith("deleteTag:")){saveTrashTags(trashedTags-action.removePrefix("deleteTag:"));completeSelection()}
+                        }
+                    })
+                }
             }
         }
     }
@@ -659,9 +685,10 @@ class MainActivity : FragmentActivity() {
     LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=modifier,verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=10.dp)){
         sections.forEach{(day,group)->
             if(dateSections)item(key="date:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),Modifier.padding(top=10.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)}
-            items(group,key={it.key}){item->
+            itemsIndexed(group,key={_,item->item.key}){index,item->
                 val interaction=remember{MutableInteractionSource()}
-                val placement=if(trash)Modifier.animateItem(fadeInSpec=tween(180),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(140))else Modifier
+                val waveDelay=(index%6)*22
+                val placement=Modifier.animateItem(fadeInSpec=tween(180,delayMillis=waveDelay,easing=GalleryMotion.Ease),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(210,delayMillis=waveDelay,easing=GalleryMotion.ExitEase))
                 val selectedNow=item.key in selected
                 Card(placement.galleryPress(interaction,pressedScale=.975f).combinedClickable(interactionSource=interaction,indication=LocalIndication.current,onClick={onClick(item)},onLongClick={onLong(item)})){
                     val metadata:@Composable ()->Unit={
