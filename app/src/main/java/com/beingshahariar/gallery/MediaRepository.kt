@@ -17,7 +17,7 @@ class MediaRepository(private val context: Context) {
     val prefs = context.getSharedPreferences("gallery", Context.MODE_PRIVATE)
     suspend fun load(trash: Boolean): List<MediaItem> = withContext(Dispatchers.IO) {
         val files = MediaStore.Files.getContentUri("external")
-        val columns = arrayOf("_id", "_display_name", "relative_path", "media_type", "date_added", "date_expires", "volume_name")
+        val columns = arrayOf("_id", "_display_name", "relative_path", "media_type", "date_added", "date_expires", "volume_name", "datetaken")
         val args = Bundle().apply {
             putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "media_type IN (1,3)")
             putString(android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "date_added DESC")
@@ -29,10 +29,10 @@ class MediaRepository(private val context: Context) {
                 val video = cursor.getInt(3) == 3
                 val volume = cursor.getString(6) ?: "external"
                 val base = if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume)
-                result.add(MediaItem(ContentUris.withAppendedId(base, cursor.getLong(0)), cursor.getString(1) ?: "Untitled", cursor.getString(2)?.trim('/')?.substringAfterLast('/') ?: "Other", video, cursor.getLong(4), cursor.getLong(5)))
+                result.add(MediaItem(ContentUris.withAppendedId(base, cursor.getLong(0)), cursor.getString(1) ?: "Untitled", cursor.getString(2)?.trim('/')?.substringAfterLast('/') ?: "Other", video, cursor.getLong(7).takeIf { it > 0L }?.div(1000L) ?: cursor.getLong(4), cursor.getLong(5)))
             }
         }
-        result
+        result.sortedByDescending { it.date }
     }
     fun getSet(key: String): Set<String> = prefs.getStringSet(key, emptySet())?.toSet() ?: emptySet()
     fun putSet(key: String, values: Set<String>) { prefs.edit().putStringSet(key, values.toSet()).apply() }
