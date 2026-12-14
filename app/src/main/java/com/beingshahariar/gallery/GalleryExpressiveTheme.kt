@@ -35,24 +35,12 @@ import androidx.compose.ui.unit.dp
     MaterialExpressiveTheme(colorScheme=colors,motionScheme=MotionScheme.expressive(),shapes=shapes,typography=typography,content=content)
 }
 
-/** Tint neutral surfaces from the actual system palette, not a fixed teal. */
-internal fun galleryTonalColors(base:ColorScheme,dark:Boolean,amoled:Boolean):ColorScheme {
-    val accent=base.primaryContainer
-    fun tint(color:Color,amount:Float)=lerp(color,accent,amount)
-    val background=if(amoled)Color.Black else tint(base.surface,if(dark).62f else .25f)
-    return base.copy(
-        background=background,
-        surface=background,
-        surfaceDim=tint(base.surfaceDim,if(dark).55f else .20f),
-        surfaceBright=tint(base.surfaceBright,if(dark).55f else .25f),
-        surfaceContainerLowest=tint(base.surfaceContainerLowest,if(dark).58f else .20f),
-        surfaceContainerLow=tint(base.surfaceContainerLow,if(dark).64f else .28f),
-        surfaceContainer=tint(base.surfaceContainer,if(dark).68f else .35f),
-        surfaceContainerHigh=tint(base.surfaceContainerHigh,if(dark).70f else .42f),
-        surfaceContainerHighest=tint(base.surfaceContainerHighest,if(dark).70f else .48f),
-        surfaceVariant=tint(base.surfaceVariant,if(dark).50f else .24f)
-    )
+/** Local wallpaper-derived tile tint: never modifies the app canvas or global scheme. */
+@Composable internal fun galleryTileColor(selected:Boolean=false):Color {
+    val scheme=MaterialTheme.colorScheme
+    return lerp(scheme.surfaceContainer,scheme.primaryContainer,if(selected).48f else .28f)
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun GalleryTopBar(title:@Composable ()->Unit,navigationIcon:@Composable ()->Unit={},actions:@Composable RowScope.()->Unit={},modifier:Modifier=Modifier){
     TopAppBar(title=title,navigationIcon=navigationIcon,actions=actions,
