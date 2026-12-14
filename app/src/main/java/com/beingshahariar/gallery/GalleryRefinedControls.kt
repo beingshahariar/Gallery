@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
     var last by remember{mutableIntStateOf(count)}
     SideEffect{if(visible)last=count}
     val displayCount=if(visible)count else last
-    AnimatedVisibility(visible,enter=slideInVertically(tween(340,easing=GalleryMotion.Ease),initialOffsetY={it})+fadeIn(tween(220)),exit=slideOutVertically(tween(260,easing=GalleryMotion.Ease),targetOffsetY={it})+fadeOut(tween(180))){
+    AnimatedVisibility(visible,enter=slideInVertically(tween(340,delayMillis=120,easing=GalleryMotion.Ease),initialOffsetY={it})+fadeIn(tween(240,delayMillis=120)),exit=slideOutVertically(tween(260,easing=GalleryMotion.Ease),targetOffsetY={it})+fadeOut(tween(180))){
         Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){
             Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
                 Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(42.dp)){

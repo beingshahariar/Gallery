@@ -20,6 +20,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -62,6 +66,9 @@ import kotlinx.coroutines.launch
     val sections=remember(dated,ids,favoritesOnly,privateFavorites){val current=ids.toHashSet();dated.filter{it.id in current&&(!favoritesOnly||it.id in privateFavorites)}.groupBy{Instant.ofEpochSecond(it.date).atZone(ZoneId.systemDefault()).toLocalDate()}.toList()}
     var choosing by remember{mutableStateOf(false)}
     var chosen by remember{mutableStateOf<Set<String>>(emptySet())}
+    var selecting by remember{mutableStateOf(false)}
+    var selectedIds by remember{mutableStateOf<Set<String>>(emptySet())}
+    val selectionPadding by animateDpAsState(if(selecting)96.dp else 0.dp,tween(300,easing=GalleryMotion.Ease),label="vaultSelectionPadding")
     var viewing by remember{mutableStateOf("")}
     var action by remember{mutableStateOf("")}
     var target by remember{mutableStateOf("")}
@@ -69,19 +76,29 @@ import kotlinx.coroutines.launch
     var failure by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
     val disabled=busy||transferBusy
+    BackHandler(enabled=selecting&&!choosing&&viewing.isBlank()&&action.isBlank()){if(!disabled){selecting=false;selectedIds=emptySet()}}
+    fun toggleSelected(id:String){selecting=true;selectedIds=if(id in selectedIds)selectedIds-id else selectedIds+id}
     fun report(e:Exception){failure=e.localizedMessage?:"Could not open private media. Unlock again.";onNotice(failure)}
     fun operate(returnMedia:Boolean){
-        val id=target;action="";busy=true
+        val batch=if(selecting&&target.isBlank())selectedIds.intersect(ids.toSet()).toList() else listOf(target).filter{it.isNotBlank()}
+        action="";busy=true
         scope.launch{
+            var succeeded=0
+            var lastError=""
             try{
-                if(returnMedia){
-                    val removed=vault.returnToGallery(id)
-                    onExport()
-                    onNotice(if(removed)"Returned to Gallery" else "Public copy saved; private copy could not be removed")
-                }else{vault.delete(id);onNotice("Private media deleted")}
-                viewing="";ids=vault.ids();privateFavorites=privateFavorites.intersect(ids.toSet());vault.saveFavoriteIds(privateFavorites);failure=""
-            }catch(e:CancellationException){throw e}catch(e:Exception){report(e)}
-            finally{busy=false}
+                for(id in batch){
+                    try{
+                        if(returnMedia){
+                            if(vault.returnToGallery(id))succeeded++ else lastError="Public copy saved; private copy retained"
+                            onExport()
+                        }else{vault.delete(id);succeeded++}
+                    }catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.localizedMessage?:"Operation failed"}
+                }
+                viewing="";ids=vault.ids();privateFavorites=privateFavorites.intersect(ids.toSet());vault.saveFavoriteIds(privateFavorites)
+                selectedIds=selectedIds.intersect(ids.toSet());selecting=selectedIds.isNotEmpty()
+                failure=lastError
+                onNotice((if(returnMedia)"Restored " else "Deleted ")+succeeded+" / "+batch.size+" private items"+if(lastError.isNotBlank())" · "+lastError else "")
+            }finally{busy=false}
         }
     }
     fun toggleFavorite(id:String){privateFavorites=if(id in privateFavorites)privateFavorites-id else privateFavorites+id;vault.saveFavoriteIds(privateFavorites)}
@@ -100,11 +117,12 @@ import kotlinx.coroutines.launch
             }catch(e:CancellationException){throw e}catch(e:Exception){report(e)}finally{busy=false}
         }
     }
+    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().padding(horizontal=8.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button({chosen=emptySet();choosing=true},enabled=!disabled,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
+            Button({chosen=emptySet();choosing=true},enabled=!disabled&&!selecting,modifier=Modifier.weight(1f)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Add media")}
             LayoutPicker(layout,onLayout)
-            IconToggleButton(favoritesOnly,{favoritesOnly=it},enabled=!disabled){Icon(if(favoritesOnly)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Private favorites")}
+            IconToggleButton(favoritesOnly,{favoritesOnly=it},enabled=!disabled&&!selecting){Icon(if(favoritesOnly)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Private favorites")}
             IconButton(onReauthenticate,enabled=!disabled){Icon(Icons.Default.LockOpen,"Unlock again")}
         }
         if(disabled){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Working…",style=MaterialTheme.typography.labelSmall)}
@@ -112,15 +130,19 @@ import kotlinx.coroutines.launch
         if(ids.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private media yet")}
         else if(loadingDates&&sections.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
         else if(sections.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("No private favorites")}
-        else LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=6.dp)){
+        else LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(top=6.dp,bottom=6.dp+selectionPadding)){
             sections.forEach{(day,entries)->
                 item(key="day:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=10.dp,bottom=4.dp))}
                 itemsIndexed(entries,key={_,entry->entry.id}){index,entry->
                     val id=entry.id
-                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,onView={viewing=id;failure=""},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
+                    VaultTile(vault,id,layout=layout,modifier=Modifier.animateItem(fadeInSpec=tween(200,delayMillis=(index%6)*18,easing=GalleryMotion.Ease),placementSpec=MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(),fadeOutSpec=tween(200,easing=GalleryMotion.Ease)),enabled=!disabled,selected=id in selectedIds,selectionMode=selecting,onLong={toggleSelected(id)},onView={if(selecting)toggleSelected(id)else{viewing=id;failure=""}},onReturn={target=id;action="return"},onDelete={target=id;action="delete"})
                 }
             }
         }
+    }
+    Box(Modifier.align(Alignment.BottomCenter)){
+        SelectionActionBar(visible=selecting,count=selectedIds.size,trash=false,privateMode=true,onAll={if(!disabled)selectedIds=sections.flatMap{it.second}.map{it.id}.toSet()},onRestore={if(!disabled){target="";action="return"}},onDelete={if(!disabled){target="";action="delete"}},onCancel={if(!disabled){selecting=false;selectedIds=emptySet()}})
+    }
     }
     if(choosing){
         val state=rememberModalBottomSheetState(skipPartiallyExpanded=true)
@@ -163,11 +185,12 @@ import kotlinx.coroutines.launch
         if(external){
             val edit=action=="edit"
             MediaActionSheet(action=MediaSheetAction.Restore,count=1,onDismiss={action=""},onConfirm={exportForExternal(edit)},titleOverride=if(edit)"Edit public copy?" else "Share public copy?",primaryOverride=if(edit)"Create copy & edit" else "Create copy & share",descriptionOverride="A public copy will be created outside Private Vault. The encrypted original stays in Vault.")
-        }else MediaActionSheet(action=if(returning)MediaSheetAction.Restore else MediaSheetAction.Delete,count=1,onDismiss={action=""},onConfirm={operate(returning)},titleOverride=if(returning)"Return to Gallery?" else "Delete private media?",primaryOverride=if(returning)"Return to Gallery" else "Delete permanently",descriptionOverride=if(returning)"This file will be visible in Gallery again and removed from Private Vault after its public copy is verified." else "This private file will be permanently deleted. This cannot be undone.")
+        }else MediaActionSheet(action=if(returning)MediaSheetAction.Restore else MediaSheetAction.Delete,count=if(selecting&&target.isBlank())selectedIds.size else 1,onDismiss={action=""},onConfirm={operate(returning)},titleOverride=if(returning)"Return to Gallery?" else "Delete private media?",primaryOverride=if(returning)"Return to Gallery" else "Delete permanently",descriptionOverride=if(returning)"This file will be visible in Gallery again and removed from Private Vault after its public copy is verified." else "This private file will be permanently deleted. This cannot be undone.")
     }
 }
 
-@Composable private fun VaultTile(vault:EncryptedVault,id:String,layout:GalleryLayout,modifier:Modifier=Modifier,enabled:Boolean,onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun VaultTile(vault:EncryptedVault,id:String,layout:GalleryLayout,modifier:Modifier=Modifier,enabled:Boolean,selected:Boolean=false,selectionMode:Boolean=false,onLong:()->Unit={},onView:()->Unit,onReturn:()->Unit,onDelete:()->Unit){
     var thumb by remember(id){mutableStateOf<Bitmap?>(null)}
     var title by remember(id){mutableStateOf("Private media")}
     var video by remember(id){mutableStateOf(false)}
@@ -184,6 +207,7 @@ import kotlinx.coroutines.launch
             if(bitmap!=null)Image(bitmap.asImageBitmap(),title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             else Icon(if(video)Icons.Default.PlayCircle else if(failed)Icons.Default.Lock else Icons.Default.Image,null,Modifier.size(30.dp))
             if(video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.BottomStart).padding(6.dp),tint=Color.White)
+            SelectionBadge(selected,false,Modifier.fillMaxSize())
         }
     }
     val actions:@Composable ()->Unit={
@@ -195,17 +219,17 @@ import kotlinx.coroutines.launch
             }
         }
     }
-    Card(onClick=onView,enabled=enabled,modifier=modifier.galleryPress(interaction,enabled),interactionSource=interaction,shape=MaterialTheme.shapes.large){
+    Card(modifier=modifier.galleryPress(interaction,enabled).combinedClickable(enabled=enabled,interactionSource=interaction,indication=LocalIndication.current,onClick=onView,onLongClick=onLong),shape=MaterialTheme.shapes.large){
         if(layout==GalleryLayout.List){
             Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 Surface(shape=MaterialTheme.shapes.medium){thumbContent(Modifier.size(76.dp))}
                 Column(Modifier.weight(1f)){Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall);Text(if(video)"Video" else "Photo",style=MaterialTheme.typography.labelSmall)}
-                actions()
+                if(!selectionMode)actions()
             }
         }else{
             Box{
                 thumbContent(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.15f else 1f))
-                Box(Modifier.align(Alignment.TopEnd)){actions()}
+                if(!selectionMode)Box(Modifier.align(Alignment.TopEnd)){actions()}
             }
             if(layout==GalleryLayout.Cards)Text(title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(8.dp))
         }

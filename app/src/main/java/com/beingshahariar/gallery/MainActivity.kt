@@ -103,12 +103,13 @@ class MainActivity : FragmentActivity() {
     private val externalEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { generation++ }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { generation++ }
     private val mediaAction = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        val success=pendingSuccess
+        pendingSuccess=null
+        mediaOperation=""
         if (it.resultCode == Activity.RESULT_OK) {
-            pendingSuccess?.invoke()
             resultMessage = pendingSuccessMessage
+            success?.invoke()
         } else resultMessage = pendingCancelMessage
-        pendingSuccess = null
-        mediaOperation = ""
         generation++
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -459,7 +460,7 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(locked){if(locked&&closingViewer){viewer=emptyList();closingViewer=false}}
         BackHandler(enabled=true) { if(locked) moveTaskToBack(true) else back() }
         GalleryExpressiveTheme(colors) {
-            val selectionPadding by animateDpAsState(if(selecting&&screen.isNotBlank())96.dp else 0.dp,tween(280,easing=GalleryMotion.Ease),label="selectionPadding")
+            val selectionPadding by animateDpAsState(if(selecting)if(screen.isNotBlank())96.dp else 8.dp else 0.dp,tween(280,easing=GalleryMotion.Ease),label="selectionPadding")
             if(locked) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
@@ -514,7 +515,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(sharedLayout.title+" · applies across Gallery")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.9 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.10 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))

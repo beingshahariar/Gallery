@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.9-debug
+          name: Gallery-v1.0.10-debug
           path: |
             app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -42,13 +42,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-9-release
+      group: gallery-v1-0-10-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.9-debug
+          name: Gallery-v1.0.10-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -56,22 +56,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.9"' app/build.gradle.kts
-          grep -Fq 'versionCode = 10' app/build.gradle.kts
-          if gh release view v1.0.9 >/dev/null 2>&1; then
-            echo 'v1.0.9 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.10"' app/build.gradle.kts
+          grep -Fq 'versionCode = 11' app/build.gradle.kts
+          if gh release view v1.0.10 >/dev/null 2>&1; then
+            echo 'v1.0.10 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-universal-debug.apk Gallery-v1.0.9.apk
-          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.9-arm64.apk
-          test -s Gallery-v1.0.9.apk
+          cp verified-apk/app-universal-debug.apk Gallery-v1.0.10.apk
+          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.10-arm64.apk
+          test -s Gallery-v1.0.10.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.9.apk
-          "$signer" verify --verbose --print-certs Gallery-v1.0.9-arm64.apk
-          sha256sum Gallery-v1.0.9.apk Gallery-v1.0.9-arm64.apk > Gallery-v1.0.9.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.10.apk
+          "$signer" verify --verbose --print-certs Gallery-v1.0.10-arm64.apk
+          sha256sum Gallery-v1.0.10.apk Gallery-v1.0.10-arm64.apk > Gallery-v1.0.10.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.9 — gallery organization and playback
+          ## Gallery v1.0.10 — gallery organization and playback
 
           - Photos are grouped by capture date, newest first, across the All, All Photos, Screenshots, Videos and Favorites filters.
           - Albums and Smart Collections share List, Grid, Cards and Compact layouts. Favorites and Camera lead Albums. Unsorted is hidden when empty.
@@ -89,10 +89,11 @@ jobs:
           - Private Vault now has memory-only photo/video thumbnails, a secure full-screen viewer, Add media bottom sheet, Return to Gallery and Delete confirmations. Returning verifies the public copy before removing the encrypted original. Previous encryption and keys retained.
           - Private Vault date sections newest first, original capture dates stored in encrypted metadata for new imports (legacy fallback: import date), persisted List/Grid/Cards/Compact layouts and expressive viewer, press and item animations. Heart buttons remain bottom right.
           - Compact Option C selection bar slides up as root navigation slides down; manual multi-select and Cancel/Back supported. Shared default layout, Photos counts, Vault viewer actions, collection menu with select, rename, cover, details, same-volume folder move and Trash confirmation.
+          - Vault long-press multi-select and batch restore/delete with the same compact animated toolbar. Public moves require Android authorization; source files are never deleted as a fallback.
           - New flat Material launcher icon (no gradients).
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. New Vault imports: images 64 MiB, videos 512 MiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
-          gh release create v1.0.9 Gallery-v1.0.9.apk Gallery-v1.0.9-arm64.apk Gallery-v1.0.9.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.9' --latest --notes-file notes.md
-          gh release view v1.0.9 --json url,isDraft,assets
+          gh release create v1.0.10 Gallery-v1.0.10.apk Gallery-v1.0.10-arm64.apk Gallery-v1.0.10.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.10' --latest --notes-file notes.md
+          gh release view v1.0.10 --json url,isDraft,assets
