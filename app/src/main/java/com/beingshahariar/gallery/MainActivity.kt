@@ -625,8 +625,8 @@ class MainActivity : FragmentActivity() {
                 Box{
                     AsyncImage(item.uri,item.name,Modifier.fillMaxWidth().aspectRatio(1f),contentScale=ContentScale.Crop)
                     if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
-                    AnimatedVisibility(visible=item.key in favorites,modifier=Modifier.align(Alignment.TopEnd).padding(6.dp),enter=scaleIn(tween(200,easing=GalleryMotion.Ease))+fadeIn(),exit=scaleOut(tween(140))+fadeOut()){Icon(Icons.Default.Favorite,null,tint=Color.White)}
-                    AnimatedVisibility(visible=item.key in selected,modifier=Modifier.align(Alignment.TopStart).padding(6.dp),enter=scaleIn(tween(200,easing=GalleryMotion.Ease))+fadeIn(),exit=scaleOut(tween(140))+fadeOut()){Icon(Icons.Default.CheckCircle,null,tint=MaterialTheme.colorScheme.primary)}
+                    AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    AnimatedMediaBadge(item.key in selected,Icons.Default.CheckCircle,MaterialTheme.colorScheme.primary,Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
                 if(cards||trash){Text(item.name,Modifier.padding(6.dp),maxLines=1,style=MaterialTheme.typography.labelSmall);if(trash&&item.expiry>0)Text(((item.expiry-System.currentTimeMillis()/1000)/86400).coerceAtLeast(0).toString()+" days left",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelSmall)}
             }
@@ -650,4 +650,8 @@ class MainActivity : FragmentActivity() {
             Text(message.ifBlank{last},Modifier.padding(horizontal=18.dp,vertical=12.dp),color=MaterialTheme.colorScheme.inverseOnSurface)
         }
     }
+}
+
+@Composable private fun AnimatedMediaBadge(visible:Boolean,icon:ImageVector,tint:Color,modifier:Modifier=Modifier){
+    AnimatedVisibility(visible=visible,modifier=modifier,enter=scaleIn(tween(200,easing=GalleryMotion.Ease))+fadeIn(),exit=scaleOut(tween(140))+fadeOut()){Icon(icon,null,tint=tint)}
 }
