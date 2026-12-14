@@ -49,7 +49,6 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
 @Composable internal fun CollectionSection(title:String,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,tiles:List<CollectionTile>,onAction:((CollectionTile,String)->Unit)?=null,onOpen:(CollectionTile)->Unit){
     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically){
         Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
-        LayoutPicker(layout,onLayout)
     }
     if(layout==GalleryLayout.List){
         tiles.forEach{tile->key(tile.key){
@@ -101,12 +100,24 @@ private fun layoutIcon(layout:GalleryLayout)=when(layout){GalleryLayout.List->Ic
         }
     }
 }
-@Composable internal fun PhotosSummary(media:List<MediaItem>){
+/** Shared accent header: count belongs to the title, actions occupy the right edge. */
+@Composable internal fun MediaSummaryHeader(title:String,count:Int,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onSearch:()->Unit,onTrash:()->Unit,onOpen:(()->Unit)?=null){
+    Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f).then(if(onOpen!=null)Modifier.galleryClickable(onOpen) else Modifier).padding(end=4.dp,top=4.dp,bottom=4.dp)){
+            Text(title,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text(count.toString()+" items",style=MaterialTheme.typography.labelLarge)
+        }
+        IconButton(onSearch){Icon(Icons.Default.Search,"Search")}
+        IconButton(onTrash){Icon(Icons.Default.DeleteOutline,"Trash")}
+        LayoutPicker(layout,onLayout)
+    }
+}
+@Composable internal fun PhotosSummary(media:List<MediaItem>,layout:GalleryLayout,onLayout:(GalleryLayout)->Unit,onSearch:()->Unit,onTrash:()->Unit){
     val counts=remember(media){listOf(media.count{!it.video&&!it.screenshot},media.count{it.video},media.count{it.screenshot})}
     Surface(color=galleryTileColor(),contentColor=MaterialTheme.colorScheme.onPrimary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
-        Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhotoLibrary,null);Spacer(Modifier.width(10.dp));Text("All Media",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f));Text(media.size.toString()+" items",style=MaterialTheme.typography.labelLarge)}
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+        Column{
+            MediaSummaryHeader("All Media",media.size,layout,onLayout,onSearch,onTrash)
+            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,bottom=16.dp,top=4.dp),horizontalArrangement=Arrangement.SpaceBetween){
                 listOf("Photos","Videos","Screenshots").forEachIndexed{i,label->Column(horizontalAlignment=Alignment.Start){Text(counts[i].toString(),style=MaterialTheme.typography.titleLarge);Text(label,style=MaterialTheme.typography.labelMedium)}}
             }
         }
