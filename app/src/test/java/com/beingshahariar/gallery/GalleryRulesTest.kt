@@ -13,4 +13,19 @@ class GalleryRulesTest {
         assertNull(GalleryRules.classify("router"))
         assertEquals("Computer Networking", GalleryRules.classify("router subnet OSPF"))
     }
+    @Test fun visualLabelsAreUsedWithoutText() {
+        assertEquals("Food & Drinks",GalleryRules.classify("",listOf(VisualLabel("Food",.94f))))
+        assertEquals("Documents & Notes",GalleryRules.classify("",listOf(VisualLabel("Document",.90f))))
+        assertEquals("People",GalleryRules.classify("",listOf(VisualLabel("Person",.92f))))
+        assertNull(GalleryRules.classify("",listOf(VisualLabel("Food",.35f))))
+        assertNull(GalleryRules.classify("",listOf(VisualLabel("Image",.99f))))
+    }
+    @Test fun recognizedTextCanOutweighGenericVisualLabel() {
+        assertEquals("Computer Networking",GalleryRules.classify("Packet Tracer subnet router",listOf(VisualLabel("Screen",.93f))))
+        assertEquals("Payments",GalleryRules.classify("Transaction ID amount paid receipt",emptyList()))
+    }
+    @Test fun documentFallbackIsConservative() {
+        assertEquals("Text & Documents",GalleryRules.classify("alpha beta gamma\ndelta epsilon zeta\neta theta iota"))
+        assertNull(GalleryRules.classify("alpha beta"))
+    }
 }
