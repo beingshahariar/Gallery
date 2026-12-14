@@ -15,6 +15,8 @@ object GalleryRules {
         if(parent.isBlank()||parent==target||parent in tabs||history.lastOrNull()==parent)return history
         return history+parent
     }
+    /** Physical folders and SnapKit smart folders use one reversible media-trash action. */
+    fun collectionTrashDirect(key:String):Boolean = key.startsWith("folder:")||key.startsWith("smart:")
     fun layoutChoice(default:String,overrides:Map<String,String>,page:String):String = overrides[page]?:default
     val delays = listOf(0L, 10000L, 30000L, 60000L, 300000L, 900000L)
     fun shouldLock(enabled: Boolean, elapsed: Long, delay: Long) = enabled && elapsed >= delay

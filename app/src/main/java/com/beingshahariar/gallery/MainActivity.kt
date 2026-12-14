@@ -541,7 +541,7 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Gallery Layout")},supportingContent={Text(defaultLayout.title+" · fallback for screens without a custom layout")},leadingContent={Icon(Icons.Default.GridView,null)},trailingContent={Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{open("Gallery Layout")})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Private photos and videos")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.19 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.20 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Gallery Layout" -> Column{
                                     Text("Default layout",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(12.dp))
@@ -751,6 +751,7 @@ class MainActivity : FragmentActivity() {
                     else->emptyList()
                 }
                 val actualFolder=tile.key.startsWith("folder:")
+                val directTrash=GalleryRules.collectionTrashDirect(tile.key)
                 fun removeCollection(){
                     when{
                         tile.key=="favorites"->{favorites=favorites-batch.map{it.key}.toSet();repo.putSet("favorites",favorites)}
@@ -782,13 +783,17 @@ class MainActivity : FragmentActivity() {
                         collectionTarget=null
                         moveFolderMedia(batch,destination)
                     })
-                    else->MediaActionSheet(action=MediaSheetAction.Trash,count=if(actualFolder)batch.size else maxOf(1,batch.size),onDismiss=dismiss,
+                    else->if(directTrash)MediaActionSheet(action=MediaSheetAction.Trash,count=batch.size,onDismiss=dismiss,
+                    titleOverride="Move "+name+" to Trash?",primaryOverride="Move to Trash",
+                    descriptionOverride="Move all "+batch.size+" accessible media items in this collection to Trash. You can restore the files from Trash.",
+                    onConfirm={collectionTarget=null;changeMedia(batch,"trash",successMessage="Collection media moved to Trash")})
+                    else MediaActionSheet(action=MediaSheetAction.Trash,count=maxOf(1,batch.size),onDismiss=dismiss,
                     titleOverride="Move "+name+" to Trash?",
-                    primaryOverride=if(actualFolder)"Move "+batch.size+" items to Trash" else if(tile.key=="favorites")"Clear favorites only" else "Remove collection only",
-                    descriptionOverride=if(actualFolder)"Move all "+batch.size+" accessible photos and videos in this folder to Trash. Other files in the folder are not affected." else "Remove this collection without deleting its media, or move all "+batch.size+" media items to Trash as well.",
-                    onConfirm={if(actualFolder){collectionTarget=null;changeMedia(batch,"trash",successMessage="Folder media moved to Trash")}else removeCollection()},
-                    alternativeLabel=if(!actualFolder&&batch.isNotEmpty())"Move all "+batch.size+" items to Trash" else null,
-                    onAlternative=if(!actualFolder&&batch.isNotEmpty()){{collectionTarget=null;changeMedia(batch,"trash",successMessage="Collection media moved to Trash"){removeCollection()}}}else null)
+                    primaryOverride=if(tile.key=="favorites")"Clear favorites only" else "Remove collection only",
+                    descriptionOverride="Remove this collection without deleting its media, or move all "+batch.size+" media items to Trash as well.",
+                    onConfirm={removeCollection()},
+                    alternativeLabel=if(batch.isNotEmpty())"Move all "+batch.size+" items to Trash" else null,
+                    onAlternative=if(batch.isNotEmpty()){{collectionTarget=null;changeMedia(batch,"trash",successMessage="Collection media moved to Trash"){removeCollection()}}}else null)
                 }
             }
             if(smartAssign)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})

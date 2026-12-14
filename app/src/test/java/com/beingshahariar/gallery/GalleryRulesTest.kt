@@ -2,6 +2,13 @@ package com.beingshahariar.gallery
 import org.junit.Test
 import org.junit.Assert.*
 class GalleryRulesTest {
+    @Test fun folderTrashHasSingleAction(){
+        assertTrue(GalleryRules.collectionTrashDirect("folder:external_primary:DCIM/Camera"))
+        assertTrue(GalleryRules.collectionTrashDirect("smart:Documents"))
+        assertFalse(GalleryRules.collectionTrashDirect("favorites"))
+        assertFalse(GalleryRules.collectionTrashDirect("custom:Trip"))
+        assertFalse(GalleryRules.collectionTrashDirect("tag:Study"))
+    }
     @Test fun nestedNavigationRetainsEveryParent(){
         val first=GalleryRules.pushRoute(emptyList(),"","", "Folder:Camera")
         assertTrue(first.isEmpty())
