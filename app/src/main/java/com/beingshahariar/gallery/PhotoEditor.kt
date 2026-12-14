@@ -9,6 +9,12 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.provider.MediaStore
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -127,7 +133,7 @@ private fun editRegion(b:Bitmap,tool:String,a:Offset,z:Offset,label:String):Bitm
             if(pdf)error="PDF saved to Downloads/Gallery" else onSaved()
         }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){error=e.localizedMessage?:"Save failed"}finally{busy=false}}
     }
-    Scaffold(topBar={TopAppBar(title={Text("Edit photo")},navigationIcon={IconButton(onBack){Icon(Icons.Default.ArrowBack,"Back")}},actions={TextButton(enabled=bitmap!=null&&!busy,onClick={save(false)}){Text("Save copy")}})}){padding->
+    Scaffold(modifier=Modifier.galleryEntrance(item.key),topBar={TopAppBar(title={Text("Edit photo")},navigationIcon={IconButton(onBack){Icon(Icons.Default.ArrowBack,"Back")}},actions={TextButton(enabled=bitmap!=null&&!busy,onClick={save(false)}){Text("Save copy")}})}){padding->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
             val b=bitmap
             if(b!=null){
@@ -154,7 +160,7 @@ private fun editRegion(b:Bitmap,tool:String,a:Offset,z:Offset,label:String):Bitm
             if(error.isNotBlank())Text(error,style=MaterialTheme.typography.bodySmall)
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(Modifier.horizontalScroll(rememberScrollState())){listOf("Crop","Draw","Arrow","Highlight","Redact","Pixelate","Text").forEach{t->FilterChip(tool==t,{tool=t},{Text(t)},modifier=Modifier.padding(end=4.dp),enabled=!busy)}}
-            if(tool=="Text")OutlinedTextField(label,{label=it},label={Text("Annotation text")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            AnimatedVisibility(visible=tool=="Text",enter=fadeIn(tween(180))+expandVertically(tween(280,easing=GalleryMotion.Ease)),exit=fadeOut(tween(130))+shrinkVertically(tween(220))){OutlinedTextField(label,{label=it},label={Text("Annotation text")},singleLine=true,modifier=Modifier.fillMaxWidth())}
             Text(if(tool=="Redact")"Drag over sensitive content. Saved copy has opaque pixels; original remains unchanged." else "Drag on the photo to apply "+tool.lowercase()+".",style=MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())){
                 TextButton(enabled=!busy&&b!=null,onClick={transform{Bitmap.createBitmap(it,0,0,it.width,it.height,Matrix().apply{postRotate(90f)},true)}}){Text("Rotate")}
