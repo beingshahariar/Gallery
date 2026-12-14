@@ -30,7 +30,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: Gallery-v1.0.4-debug
+          name: Gallery-v1.0.5-debug
           path: |
             app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -42,13 +42,13 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: gallery-v1-0-4-release
+      group: gallery-v1-0-5-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Gallery-v1.0.4-debug
+          name: Gallery-v1.0.5-debug
           path: verified-apk
       - name: Verify and publish the phone-testing APK
         env:
@@ -56,22 +56,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionName = "1.0.4"' app/build.gradle.kts
-          grep -Fq 'versionCode = 5' app/build.gradle.kts
-          if gh release view v1.0.4 >/dev/null 2>&1; then
-            echo 'v1.0.4 already exists; preserving its assets.'
+          grep -Fq 'versionName = "1.0.5"' app/build.gradle.kts
+          grep -Fq 'versionCode = 6' app/build.gradle.kts
+          if gh release view v1.0.5 >/dev/null 2>&1; then
+            echo 'v1.0.5 already exists; preserving its assets.'
             exit 0
           fi
-          cp verified-apk/app-universal-debug.apk Gallery-v1.0.4.apk
-          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.4-arm64.apk
-          test -s Gallery-v1.0.4.apk
+          cp verified-apk/app-universal-debug.apk Gallery-v1.0.5.apk
+          cp verified-apk/app-arm64-v8a-debug.apk Gallery-v1.0.5-arm64.apk
+          test -s Gallery-v1.0.5.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose --print-certs Gallery-v1.0.4.apk
-          "$signer" verify --verbose --print-certs Gallery-v1.0.4-arm64.apk
-          sha256sum Gallery-v1.0.4.apk Gallery-v1.0.4-arm64.apk > Gallery-v1.0.4.apk.sha256
+          "$signer" verify --verbose --print-certs Gallery-v1.0.5.apk
+          "$signer" verify --verbose --print-certs Gallery-v1.0.5-arm64.apk
+          sha256sum Gallery-v1.0.5.apk Gallery-v1.0.5-arm64.apk > Gallery-v1.0.5.apk.sha256
           cat > notes.md <<'NOTES'
-          ## Gallery v1.0.4 — gallery organization and playback
+          ## Gallery v1.0.5 — gallery organization and playback
 
           - Photos are grouped by capture date, newest first, across the All, All Photos, Screenshots, Videos and Favorites filters.
           - Albums and Smart Collections share List, Grid, Cards and Compact layouts. Favorites and Camera lead Albums. Unsorted is hidden when empty.
@@ -84,9 +84,11 @@ jobs:
           - Large videos use native streaming playback; encrypted Vault video storage supports up to 4 GiB with authenticated block streaming.
           - Edit opens the selected photo in Google Photos via Android ACTION_EDIT; compatible editors are available as fallback. Gallery refreshes local media on return. No duplicate in-app editor or extra editing dependency.
           - Official Material 3 Expressive theme (1.5.0-alpha18, testing dependency) with expressive motion, dynamic wallpaper colors, shared rounded shapes and typography, tonal navigation and collection surfaces, accessible controls across all Gallery screens.
+          - Optional Android media management special access removes repeat system prompts when granted; Gallery confirmations remain. Animated selection action bar sits above navigation; refined navigation and viewer action surfaces; Vault and Temporary use bottom sheets; SnapKit shortcut order updated.
+          - New flat Material launcher icon (no gradients).
           - No additional AI or video playback dependency. A smaller ARM64 APK is provided for compatible modern Android phones; universal APK remains available.
 
           Testing build: CI compilation, lint and unit tests are required before publication. Device playback, gesture and security testing are still needed. Vault limits: images 64 MB, videos 4 GiB. A changed debug certificate may prevent an in-place update. Export and back up all vault media before uninstalling; uninstalling destroys the local key. Previous releases remain available.
           NOTES
-          gh release create v1.0.4 Gallery-v1.0.4.apk Gallery-v1.0.4-arm64.apk Gallery-v1.0.4.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.4' --latest --notes-file notes.md
-          gh release view v1.0.4 --json url,isDraft,assets
+          gh release create v1.0.5 Gallery-v1.0.5.apk Gallery-v1.0.5-arm64.apk Gallery-v1.0.5.apk.sha256 --target "$GITHUB_SHA" --title 'Gallery v1.0.5' --latest --notes-file notes.md
+          gh release view v1.0.5 --json url,isDraft,assets

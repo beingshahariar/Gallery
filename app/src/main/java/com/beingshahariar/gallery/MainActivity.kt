@@ -10,6 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
+import android.net.Uri
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.SizeTransform
+import androidx.compose.ui.semantics.Role
 import android.view.WindowManager
 import android.widget.VideoView
 import android.graphics.Bitmap
@@ -88,6 +94,7 @@ class MainActivity : FragmentActivity() {
     private var generation by mutableIntStateOf(0)
     private var resultMessage by mutableStateOf("")
     private var pendingSuccess: (() -> Unit)? = null
+    private var mediaOperation by mutableStateOf("")
     private var pendingSuccessMessage = "Changes saved"
     private var pendingCancelMessage = "No media changes made"
     private val externalEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { generation++ }
@@ -98,6 +105,7 @@ class MainActivity : FragmentActivity() {
             resultMessage = pendingSuccessMessage
         } else resultMessage = pendingCancelMessage
         pendingSuccess = null
+        mediaOperation = ""
         generation++
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -204,18 +212,32 @@ class MainActivity : FragmentActivity() {
         }
         resultMessage="No compatible photo editor installed. Install or enable Google Photos."
     }
+    private fun hasMediaManagement() = Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(this)
+    private fun requestMediaManagement(){
+        if(Build.VERSION.SDK_INT < 31){resultMessage="Android 11 requires system confirmation.";return}
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA,Uri.parse("package:"+packageName)))
+        }catch(_:ActivityNotFoundException){
+            resultMessage="Media management settings are not available on this device."
+        }catch(_:SecurityException){
+            resultMessage="Android did not allow opening media management settings."
+        }
+    }
     private fun changeMedia(items: List<MediaItem>, operation: String, successMessage: String = "Changes saved", cancelMessage: String = "No media changes made", after: () -> Unit = {}) {
+        if(mediaOperation.isNotEmpty())return
         if (items.isEmpty()) { after(); return }
         try {
             val uris = items.map { it.uri }.distinct()
             val request = if (operation == "delete") MediaStore.createDeleteRequest(contentResolver, uris)
                 else MediaStore.createTrashRequest(contentResolver, uris, operation == "trash")
+            mediaOperation=when(operation){"delete"->"Deleting "+uris.size+" items…";"restore"->"Restoring "+uris.size+" items…";else->"Moving "+uris.size+" items to Trash…"}
             pendingSuccess = after
             pendingSuccessMessage = successMessage
             pendingCancelMessage = cancelMessage
             mediaAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
         } catch (e: Exception) {
             pendingSuccess = null
+            mediaOperation=""
             resultMessage = "Unable to change media: " + e.localizedMessage
         }
     }
@@ -275,6 +297,7 @@ class MainActivity : FragmentActivity() {
         var vaultTarget by remember { mutableStateOf<MediaItem?>(null) }
         val vault = remember { EncryptedVault(this@MainActivity) }
         var notice by remember { mutableStateOf("") }
+        val manageAllowed=remember(generation){hasMediaManagement()}
         val scope = rememberCoroutineScope()
         val hasAccess = remember(generation) { allowedMedia() }
         val dark = theme == "Dark" || theme == "AMOLED" || (theme == "System" && isSystemInDarkTheme())
@@ -290,6 +313,7 @@ class MainActivity : FragmentActivity() {
         fun closeViewer(){if(!closingViewer&&!vaultTransferBusy){closingViewer=true}}
         fun back() {
             when {
+                mediaOperation.isNotEmpty() -> Unit
                 viewer.isNotEmpty() -> closeViewer()
                 selecting -> { selecting=false;selected=emptySet() }
                 screen.isNotEmpty() -> { navDirection=-1;if(screen=="Private Vault"){vaultUnlocked=false;vaultEpoch++};screen=parent;parent="" }
@@ -426,12 +450,17 @@ class MainActivity : FragmentActivity() {
                         if(route=="Trash")LayoutPicker(trashLayout){trashLayout=it;repo.prefs.edit().putString("trashLayout",it.name).apply()}
                     })
             },bottomBar={
-                AnimatedVisibility(visible=screen.isBlank(),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it/2},exit=fadeOut(tween(140))+slideOutVertically(tween(220)){it/2}){
-                    NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer,tonalElevation=0.dp) {
+                Column(Modifier.fillMaxWidth()){
+                    SelectionActionBar(visible=selecting,count=selected.size,trash=route=="Trash",onAll={selected=(visible.map{it.key}+if(route=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()},onRestore={confirm="restoreSelected"},onDelete={confirm=if(route=="Trash")"deleteSelected" else "trashSelected"},onCancel={selecting=false;selected=emptySet()})
+                    AnimatedVisibility(visible=screen.isBlank(),enter=fadeIn(tween(240))+expandVertically(tween(300,easing=GalleryMotion.Ease),expandFrom=Alignment.Bottom),exit=fadeOut(tween(180))+shrinkVertically(tween(260,easing=GalleryMotion.Ease),shrinkTowards=Alignment.Bottom)){
+                    Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp)){
+                    NavigationBar(containerColor=Color.Transparent,tonalElevation=0.dp) {
                         tabs.forEachIndexed { i,t ->
                             val interaction=remember{MutableInteractionSource()}
-                            NavigationBarItem(selected=tab==t,onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.86f))},label={Text(t)},interactionSource=interaction)
+                            NavigationBarItem(selected=tab==t,onClick={if(tab!=t){navDirection=if(i>tabs.indexOf(tab))1 else -1;tab=t;selected=emptySet();selecting=false}},icon={Icon(tabIcons[i],t,Modifier.galleryPress(interaction,pressedScale=.9f),tint=if(tab==t)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)},label={Text(t,style=MaterialTheme.typography.labelMedium)},interactionSource=interaction,colors=NavigationBarItemDefaults.colors(indicatorColor=MaterialTheme.colorScheme.secondaryContainer,selectedTextColor=MaterialTheme.colorScheme.onSurface,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
                         }
+                    }
+                    }
                     }
                 }
             }) { padding ->
@@ -442,7 +471,7 @@ class MainActivity : FragmentActivity() {
                         if(initialState=="Private Vault"||targetState=="Private Vault") fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                         else {
                             val direction=navDirection
-                            (fadeIn(tween(240,easing=GalleryMotion.Ease))+slideInHorizontally(tween(GalleryMotion.Navigate,easing=GalleryMotion.Ease)){direction*it/9}) togetherWith (fadeOut(tween(170))+slideOutHorizontally(tween(GalleryMotion.Exit,easing=GalleryMotion.ExitEase)){-direction*it/14})
+                            ((fadeIn(tween(300,easing=GalleryMotion.Ease))+slideInHorizontally(tween(320,easing=GalleryMotion.Ease)){direction*it/18}) togetherWith (fadeOut(tween(240,easing=GalleryMotion.ExitEase))+slideOutHorizontally(tween(280,easing=GalleryMotion.Ease)){-direction*it/22})).using(SizeTransform(clip=false){_,_->tween(300,easing=GalleryMotion.Ease)})
                         }
                     },label="navigation") { page ->
                       pageState.SaveableStateProvider(page){
@@ -458,8 +487,9 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Auto Lock")},supportingContent={Text(delayLabel(delayMs))},leadingContent={Icon(Icons.Default.LockClock,null)},modifier=Modifier.galleryClickable{open("Auto Lock")})
                                     ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.galleryClickable{open("Home Screen")})
                                     ListItem(headlineContent={Text("Media permission")},modifier=Modifier.galleryClickable{askMedia()})
+                                    ListItem(headlineContent={Text("Manage media without repeated prompts")},supportingContent={Text(if(manageAllowed)"Allowed · Gallery still asks before destructive actions" else if(Build.VERSION.SDK_INT>=31)"Allow once in Android settings to avoid repeated system confirmations" else "Android 11 requires system confirmation")},leadingContent={Icon(Icons.Default.Security,null)},trailingContent={if(manageAllowed)Icon(Icons.Default.CheckCircle,"Allowed") else if(Build.VERSION.SDK_INT>=31)Icon(Icons.Default.ChevronRight,null)},modifier=Modifier.galleryClickable{requestMediaManagement()})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.4 · Material 3 Expressive",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.5 · Material 3 Expressive",Modifier.padding(16.dp))
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
                                     if(vaultUnlocked) VaultScreen(vault,media,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
@@ -479,7 +509,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 "SnapKit" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Screenshots",screenshots.size){open("All Screenshots")}
-                                    Shortcuts(listOf("Search Text","Temporary","Screenshot Tags","Favorites"),listOf(Icons.Default.Search,Icons.Default.Schedule,Icons.Default.Label,Icons.Default.Favorite)){i->open(listOf("Search Text","Temporary","Screenshot Tags","Screenshot Favorites")[i])}
+                                    Shortcuts(listOf("Search Text","Text","Favorites","Temporary"),listOf(Icons.Default.Search,Icons.Default.Label,Icons.Default.Favorite,Icons.Default.Schedule)){i->open(listOf("Search Text","Screenshot Tags","Screenshot Favorites","Temporary")[i])}
                                     FilledTonalButton(enabled=!busy&&hasAccess,onClick={
                                         busy=true;scanStatus="Reading screenshot library…"
                                         scope.launch {
@@ -556,13 +586,6 @@ class MainActivity : FragmentActivity() {
                                     if(selecting && selected.isNotEmpty() && (page=="Unsorted"||page=="All Screenshots"||page.startsWith("Smart:"))){
                                         OutlinedButton({smartName="";smartAssign=true},modifier=Modifier.fillMaxWidth()){Text("Move selected to Smart Collection")}
                                     }
-                                    AnimatedVisibility(visible=selecting,enter=fadeIn(tween(200))+slideInVertically(tween(260,easing=GalleryMotion.Ease)){-it/2},exit=fadeOut(tween(140))+slideOutVertically(tween(200)){-it/2}){Row(verticalAlignment=Alignment.CenterVertically){
-                                        Text(selected.size.toString()+" selected",Modifier.weight(1f))
-                                        TextButton({selected=(visible.map{it.key}+if(page=="Trash")trashedTags.keys.map{"tag:"+it}else emptyList()).toSet()}){Text("All")}
-                                        TextButton({confirm=if(page=="Trash")"restoreSelected" else "trashSelected"}){Text(if(page=="Trash")"Restore" else "Trash")}
-                                        if(page=="Trash")TextButton({confirm="deleteSelected"}){Text("Delete")}
-                                        TextButton({selecting=false;selected=emptySet()}){Text("Cancel")}
-                                    }}
                                     MediaGrid(visible,false,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=selected+item.key},favorites=favorites,trash=page=="Trash",layout=if(page=="Trash")trashLayout else GalleryLayout.Grid,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock)
                                 }
                             }
@@ -570,7 +593,7 @@ class MainActivity : FragmentActivity() {
                       }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp)){GalleryNotice(notice)}
+                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp)){GalleryNotice(mediaOperation.ifBlank{notice})}
                 }
             }
             if(viewer.isNotEmpty()) {
@@ -599,24 +622,21 @@ class MainActivity : FragmentActivity() {
                         TopAppBar(title={Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)},navigationIcon={IconButton({closeViewer()}){Icon(Icons.Default.ArrowBack,"Back")}},actions={Text((pager.currentPage+1).toString()+" / "+list.size,Modifier.padding(end=12.dp))},windowInsets=WindowInsets(0,0,0,0),colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface.copy(alpha=.94f)))
                     }
                     AnimatedVisibility(visible=chrome&&!closingViewer,modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(230))+slideInVertically(tween(320,easing=GalleryMotion.Ease)){it},exit=fadeOut(tween(170))+slideOutVertically(tween(260,easing=GalleryMotion.Ease)){it}){
-                        BottomAppBar(contentPadding=PaddingValues(horizontal=4.dp),windowInsets=WindowInsets(0,0,0,0)){
+                        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp)){
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f))
+                                ViewerAction(if(item.key in favorites)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorite",{toggleFavorite(item)},Modifier.weight(1f),active=item.key in favorites)
                                 ViewerAction(Icons.Default.Share,"Share",{
                                     val send=Intent(Intent.ACTION_SEND).setType(if(item.video)"video/*" else "image/*").putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     startActivity(Intent.createChooser(send,"Share"))
                                 },Modifier.weight(1f))
                                 if(!item.video)ViewerAction(Icons.Default.Edit,"Edit",{editInGooglePhotos(item)},Modifier.weight(1f))
                                 ViewerAction(Icons.Default.Lock,"Vault",{vaultTarget=item},Modifier.weight(1f),enabled=!vaultTransferBusy)
-                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f))
-                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{
-                                    tempDuration=3600000L
-                                    tempTarget=item
-                                },Modifier.weight(1f))
+                                if(item.screenshot)ViewerAction(Icons.Default.Schedule,"Temp",{tempDuration=3600000L;tempTarget=item},Modifier.weight(1f),active=item.key in temporary)
+                                ViewerAction(Icons.Default.DeleteOutline,"Trash",{selected=setOf(item.key);confirm="viewerTrash"},Modifier.weight(1f),destructive=true)
                             }
                         }
                     }
-                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom=if(chrome)88.dp else 12.dp)){GalleryNotice(notice)}
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom=if(chrome)88.dp else 12.dp)){GalleryNotice(mediaOperation.ifBlank{notice})}
                 }
                 if(confirm=="viewerTrash"){
                     val batch=list.filter{it.key in selected}
@@ -626,17 +646,13 @@ class MainActivity : FragmentActivity() {
                     })
                 }
                 if(vaultTransferBusy)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={},title={Text("Encrypting media")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
-                vaultTarget?.let{target->AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The selected media is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
+                vaultTarget?.let{target->
+                    VaultActionSheet(onDismiss={vaultTarget=null},onMove={vaultTarget=null;transferVault(listOf(target),true,true)},onCopy={vaultTarget=null;transferVault(listOf(target),false,true)})
+                }
 
                 tempTarget?.let{target->
                     val choices=listOf("30 seconds" to 30000L,"1 minute" to 60000L,"5 minutes" to 300000L,"30 minutes" to 1800000L,"1 hour" to 3600000L,"6 hours" to 21600000L,"1 day" to 86400000L,"3 days" to 259200000L,"7 days" to 604800000L)
-                    AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={tempTarget=null},title={Text("Mark temporary")},text={
-                        Column(Modifier.heightIn(max=370.dp).verticalScroll(rememberScrollState())){
-                            Text("Choose how long to keep this screenshot. When the time ends it will be marked expired for review, not deleted automatically.")
-                            deadlines[target.key]?.let{until->Text(durationLabel(until-clock),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(top=8.dp))}
-                            choices.forEach{(label,ms)->Row(Modifier.fillMaxWidth().galleryClickable{tempDuration=ms},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=tempDuration==ms,onClick={tempDuration=ms});Text(label)}}
-                        }
-                    },confirmButton={TextButton({temporary=temporary+target.key;deadlines=deadlines+(target.key to (System.currentTimeMillis()+tempDuration));saveTemporary();tempTarget=null;notice="Temporary timer set"}){Text("Mark temporary")}},dismissButton={Row{if(target.key in temporary)TextButton({temporary=temporary-target.key;deadlines=deadlines-target.key;saveTemporary();tempTarget=null;notice="Temporary mark removed"}){Text("Remove")};TextButton({tempTarget=null}){Text("Cancel")}}})
+                    TemporaryActionSheet(choices=choices,selected=tempDuration,onSelect={tempDuration=it},remaining=deadlines[target.key]?.let{durationLabel(it-clock)},marked=target.key in temporary,onDismiss={tempTarget=null},onConfirm={temporary=temporary+target.key;deadlines=deadlines+(target.key to (System.currentTimeMillis()+tempDuration));saveTemporary();tempTarget=null;notice="Temporary timer set"},onRemove={temporary=temporary-target.key;deadlines=deadlines-target.key;saveTemporary();tempTarget=null;notice="Temporary mark removed"})
                 }
             }
             }
@@ -721,13 +737,7 @@ class MainActivity : FragmentActivity() {
                             MediaThumbnail(item,Modifier.fillMaxSize())
                             if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
                             AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.TopEnd).padding(6.dp))
-                            if(selectedNow){
-                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.27f)),contentAlignment=Alignment.Center){
-                                    Surface(color=MaterialTheme.colorScheme.primary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(if(trash)46.dp else 36.dp)){
-                                        Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Check,"Selected",tint=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.size(28.dp))}
-                                    }
-                                }
-                            }
+                            SelectionBadge(selectedNow,trash,Modifier.fillMaxSize())
                         }
                     }
                     if(layout==GalleryLayout.List){
@@ -744,11 +754,14 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@Composable private fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
-    Column(modifier,horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        val interaction=remember{MutableInteractionSource()}
-        IconButton(onClick=onClick,enabled=enabled,interactionSource=interaction){Icon(icon,label,Modifier.galleryPress(interaction,enabled,.84f))}
-        Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1,color=if(enabled)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha=.38f))
+@Composable private fun ViewerAction(icon:ImageVector,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false,destructive:Boolean=false){
+    val interaction=remember{MutableInteractionSource()}
+    val tint=if(!enabled)MaterialTheme.colorScheme.onSurface.copy(alpha=.38f) else if(active)MaterialTheme.colorScheme.onPrimaryContainer else if(destructive)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(modifier.heightIn(min=76.dp).galleryPress(interaction,enabled,.92f).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=LocalIndication.current,onClick=onClick).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+        Surface(shape=MaterialTheme.shapes.extraLarge,color=if(active)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,modifier=Modifier.size(width=44.dp,height=36.dp)){
+            Box(contentAlignment=Alignment.Center){Icon(icon,null,Modifier.size(23.dp),tint=tint)}
+        }
+        Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1,color=tint)
     }
 }
 
