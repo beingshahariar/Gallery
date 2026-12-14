@@ -412,9 +412,9 @@ class MainActivity : FragmentActivity() {
                     }
                     Box(Modifier.padding(padding).fillMaxSize(),contentAlignment=Alignment.BottomCenter){GalleryNotice(notice)}
                 }
-                if(confirm=="viewerTrash") AlertDialog(onDismissRequest={confirm=""},title={Text("Move photo to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
-                if(vaultTransferBusy)AlertDialog(onDismissRequest={},title={Text("Encrypting image")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
-                vaultTarget?.let{target->AlertDialog(onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The image is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
+                if(confirm=="viewerTrash") AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text("Move photo to Trash?")},confirmButton={TextButton({confirm="";changeMedia(list.filter{it.key in selected},"trash"){viewer=emptyList();selected=emptySet()}}){Text("Move")}},dismissButton={TextButton({confirm=""}){Text("Cancel")}})
+                if(vaultTransferBusy)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={},title={Text("Encrypting image")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
+                vaultTarget?.let{target->AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={vaultTarget=null},title={Text("Send to Private Vault?")},text={Text("The image is encrypted and verified first. Move removes the public original only after Android confirms permanent deletion. Copy keeps the original.")},confirmButton={TextButton({vaultTarget=null;transferVault(listOf(target),true,true)}){Text("Move to Vault")}},dismissButton={Row{TextButton({vaultTarget=null;transferVault(listOf(target),false,true)}){Text("Copy")};TextButton({vaultTarget=null}){Text("Cancel")}}})}
                 return@MaterialTheme
             }
             Scaffold(modifier=if(route=="Private Vault")Modifier else Modifier.galleryEntrance(),topBar={
@@ -457,20 +457,20 @@ class MainActivity : FragmentActivity() {
                                     HorizontalDivider()
                                     ListItem(headlineContent={Text("App Lock")},supportingContent={Text("Device fingerprint or PIN")},trailingContent={Switch(lockEnabled,{desired->authenticate{lockEnabled=desired;repo.prefs.edit().putBoolean("lock",desired).apply();secureWindow()}})})
                                     if(authMessage.isNotBlank())Text(authMessage)
-                                    ListItem(headlineContent={Text("Auto Lock")},supportingContent={Text(delayLabel(delayMs))},leadingContent={Icon(Icons.Default.LockClock,null)},modifier=Modifier.clickable{open("Auto Lock")})
-                                    ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.clickable{open("Home Screen")})
-                                    ListItem(headlineContent={Text("Media permission")},modifier=Modifier.clickable{askMedia()})
-                                    ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.clickable{openVault{open("Private Vault")}})
+                                    ListItem(headlineContent={Text("Auto Lock")},supportingContent={Text(delayLabel(delayMs))},leadingContent={Icon(Icons.Default.LockClock,null)},modifier=Modifier.galleryClickable{open("Auto Lock")})
+                                    ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.galleryClickable{open("Home Screen")})
+                                    ListItem(headlineContent={Text("Media permission")},modifier=Modifier.galleryClickable{askMedia()})
+                                    ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
                                     Text("Gallery 1.0.1 · Testing build",Modifier.padding(16.dp))
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
                                     if(vaultUnlocked) VaultScreen(vault,stillImages,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
                                     else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Lock,null,Modifier.size(48.dp));Text("Private Vault Locked");OutlinedButton({openVault{}}){Text("Unlock")}}
                                 }
-                                "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.clickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
+                                "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.galleryClickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
                                 "Auto Lock" -> {
                                     Text("Automatically lock after leaving Gallery",Modifier.padding(12.dp))
-                                    GalleryRules.delays.forEach{ms->ListItem(headlineContent={Text(delayLabel(ms))},trailingContent={RadioButton(delayMs==ms,{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})},modifier=Modifier.clickable{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})}
+                                    GalleryRules.delays.forEach{ms->ListItem(headlineContent={Text(delayLabel(ms))},trailingContent={RadioButton(delayMs==ms,{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})},modifier=Modifier.galleryClickable{delayMs=ms;repo.prefs.edit().putLong("delay",ms).apply()})}
                                 }
                                 "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Media",media.size){open("All Media")}
@@ -485,7 +485,7 @@ class MainActivity : FragmentActivity() {
                                             if(pair.size==1)Spacer(Modifier.weight(1f))
                                         }
                                     }
-                                    albums.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" items")},modifier=Modifier.clickable{open("Album:"+name)})}
+                                    albums.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" items")},modifier=Modifier.galleryClickable{open("Album:"+name)})}
                                 }
                                 "SnapKit" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Screenshots",screenshots.size){open("All Screenshots")}
@@ -539,12 +539,12 @@ class MainActivity : FragmentActivity() {
                                         Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization")
                                     }
                                     Text("Smart Collections",style=MaterialTheme.typography.titleLarge)
-                                    smart.toSortedMap().forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(screenshots.count{it.key in ids}.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Folder,null)},modifier=Modifier.clickable{open("Smart:"+name,"")})}
-                                    ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(screenshots.count{s->smart.values.none{s.key in it}}.toString()+" screenshots")},modifier=Modifier.clickable{open("Unsorted")})
+                                    smart.toSortedMap().forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(screenshots.count{it.key in ids}.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Folder,null)},modifier=Modifier.galleryClickable{open("Smart:"+name,"")})}
+                                    ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(screenshots.count{s->smart.values.none{s.key in it}}.toString()+" screenshots")},modifier=Modifier.galleryClickable{open("Unsorted")})
                                 }
                                 "Screenshot Tags" -> Column(Modifier.verticalScroll(rememberScrollState())){
                                     if(tags.isEmpty())Text("Tap + to create your first tag",Modifier.padding(16.dp))
-                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Label,null)},modifier=Modifier.clickable{open("Tag:"+name,"Screenshot Tags")})}
+                                    tags.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Label,null)},modifier=Modifier.galleryClickable{open("Tag:"+name,"Screenshot Tags")})}
                                 }
                                 else -> {
                                     val visible=remember(page,media,trash,favorites,temporary,tags,smart,albums,ocr,filter,query){visibleFor(page)}
@@ -577,16 +577,16 @@ class MainActivity : FragmentActivity() {
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=12.dp)){GalleryNotice(notice)}
                 }
             }
-            if(smartAssign)AlertDialog(onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
-            if(create.isNotEmpty())AlertDialog(onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
-            if(assign.isNotEmpty())AlertDialog(onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
+            if(smartAssign)AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={smartAssign=false},title={Text("Move to Smart Collection")},text={Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState())){OutlinedTextField(smartName,{smartName=it},label={Text("Collection name")},singleLine=true);smart.keys.sorted().forEach{name->TextButton({smartName=name}){Text(name)}}}},confirmButton={TextButton(enabled=smartName.isNotBlank()&&smartName.trim().length<=60,onClick={val name=smartName.trim();val ids=selected.intersect(screenshots.map{it.key}.toSet());saveSmart(smart.mapValues{(_,v)->v-ids}.filterValues{it.isNotEmpty()}+(name to (smart[name].orEmpty()+ids)));smartOverrides=smartOverrides+ids.associateWith{setOf(name)};repo.writeMap("smartOverrides",smartOverrides);smartAssign=false;selecting=false;selected=emptySet();notice="Smart collection updated"}){Text("Save")}},dismissButton={TextButton({smartAssign=false}){Text("Cancel")}})
+            if(create.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={create=""},title={Text("Create "+create)},text={OutlinedTextField(input,{input=it},label={Text("Name")},singleLine=true)},confirmButton={TextButton(enabled=input.isNotBlank()&&input.trim() !in (if(create=="Tag")tags else albums),onClick={val name=input.trim();if(create=="Tag"){saveTags(tags+(name to emptySet()));open("Tag:"+name,"Screenshot Tags")}else{saveAlbums(albums+(name to emptySet()));open("Album:"+name)};create=""}){Text("Create")}},dismissButton={TextButton({create=""}){Text("Cancel")}})
+            if(assign.isNotEmpty())AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={assign="";assignSet=emptySet()},title={Text("Select media")},text={MediaGrid(if(assign.startsWith("Tag:"))screenshots else media,false,assignSet,Modifier.height(360.dp),onClick={item->assignSet=if(item.key in assignSet)assignSet-item.key else assignSet+item.key},onLong={},favorites=favorites)},confirmButton={TextButton({val name=assign.substringAfter(':');if(assign.startsWith("Tag:"))saveTags(tags+(name to (tags[name].orEmpty()+assignSet)))else saveAlbums(albums+(name to (albums[name].orEmpty()+assignSet)));assign="";assignSet=emptySet()}){Text("Add "+assignSet.size)}},dismissButton={TextButton({assign="";assignSet=emptySet()}){Text("Cancel")}})
             if(confirm.isNotEmpty()){
                 val action=confirm
                 val name=screen.removePrefix("Tag:")
                 val chosen=selected.toSet()
                 fun moveTag(){saveTrashTags(trashedTags+(name to tags[name].orEmpty()));saveTags(tags-name);open("Trash")}
                 fun restoreTags(names:Set<String>){val restored=trashedTags.filterKeys{it in names};saveTags(tags+restored.mapValues{(key,value)->tags[key].orEmpty()+value});saveTrashTags(trashedTags-names)}
-                AlertDialog(onDismissRequest={confirm=""},title={Text(when(action){"tag"->"Move tag to Trash?";"empty","deleteSelected"->"Permanently delete selected items?";else->"Confirm action"})},text={Text(if(action=="tag")"Choose whether to keep the original screenshots." else "Android may ask for confirmation. Permanent deletion cannot be undone.")},confirmButton={TextButton({
+                AlertDialog(modifier=Modifier.galleryEntrance(duration=280),onDismissRequest={confirm=""},title={Text(when(action){"tag"->"Move tag to Trash?";"empty","deleteSelected"->"Permanently delete selected items?";else->"Confirm action"})},text={Text(if(action=="tag")"Choose whether to keep the original screenshots." else "Android may ask for confirmation. Permanent deletion cannot be undone.")},confirmButton={TextButton({
                     confirm=""
                     when(action){
                         "tag"->moveTag()
