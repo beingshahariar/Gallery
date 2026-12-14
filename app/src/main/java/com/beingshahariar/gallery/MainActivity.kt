@@ -34,6 +34,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.text.style.TextOverflow
+import java.time.LocalDate
 import androidx.compose.ui.graphics.graphicsLayer
 import android.database.ContentObserver
 import android.os.Handler
@@ -205,11 +208,18 @@ class MainActivity : FragmentActivity() {
         var dynamic by remember { mutableStateOf(repo.prefs.getBoolean("dynamic",true)) }
         var lockEnabled by remember { mutableStateOf(repo.prefs.getBoolean("lock",false)) }
         var delayMs by remember { mutableLongStateOf(repo.prefs.getLong("delay",0L)) }
-        var cards by remember { mutableStateOf(repo.prefs.getBoolean("cards",false)) }
+        var trashLayout by remember { mutableStateOf(GalleryLayout.parse(repo.prefs.getString("trashLayout",if(repo.prefs.getBoolean("cards",false))"Cards" else "Grid"))) }
+        var albumLayout by remember { mutableStateOf(GalleryLayout.parse(repo.prefs.getString("albumLayout","Cards"))) }
+        var smartLayout by remember { mutableStateOf(GalleryLayout.parse(repo.prefs.getString("smartLayout","List"))) }
         var media by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
         var trash by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
         var favorites by remember { mutableStateOf(repo.getSet("favorites")) }
         var temporary by remember { mutableStateOf(repo.getSet("temporary")) }
+        var deadlines by remember { mutableStateOf(repo.readMap("temporaryDeadlines").mapNotNull{(key,v)->v.firstOrNull()?.toLongOrNull()?.let{key to it}}.toMap()) }
+        var tempTarget by remember { mutableStateOf<MediaItem?>(null) }
+        var tempDuration by remember { mutableLongStateOf(3600000L) }
+        var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        fun saveTemporary(){repo.putSet("temporary",temporary);repo.writeMap("temporaryDeadlines",deadlines.mapValues{setOf(it.value.toString())})}
         var tags by remember { mutableStateOf(repo.readMap("tags")) }
         var smart by remember { mutableStateOf(repo.readMap("smartCollections")) }
         var smartOverrides by remember { mutableStateOf(repo.readMap("smartOverrides")) }
@@ -224,6 +234,8 @@ class MainActivity : FragmentActivity() {
         var selecting by remember { mutableStateOf(false) }
         var viewer by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
         var closingViewer by remember { mutableStateOf(false) }
+        var chrome by remember { mutableStateOf(true) }
+        var zoomedKey by remember { mutableStateOf<String?>(null) }
         var initial by remember { mutableIntStateOf(0) }
         var create by remember { mutableStateOf("") }
         var input by remember { mutableStateOf("") }
@@ -265,7 +277,7 @@ class MainActivity : FragmentActivity() {
             favorites=if(item.key in favorites) favorites-item.key else favorites+item.key
             repo.putSet("favorites",favorites)
         }
-        fun display(item:MediaItem, list:List<MediaItem>) { closingViewer=false;initial=list.indexOf(item).coerceAtLeast(0);viewer=list }
+        fun display(item:MediaItem, list:List<MediaItem>) { closingViewer=false;chrome=true;zoomedKey=null;initial=list.indexOf(item).coerceAtLeast(0);viewer=list }
         fun transferVault(items:List<MediaItem>,move:Boolean,requireAuth:Boolean){
             if(vaultTransferBusy||items.isEmpty())return
             fun begin(){
@@ -287,7 +299,7 @@ class MainActivity : FragmentActivity() {
                                 changeMedia(verified,"delete","Moved to encrypted Private Vault","Encrypted copies saved; originals were kept"){
                                     val keys=verified.map{it.key}.toSet()
                                     favorites=favorites-keys;repo.putSet("favorites",favorites)
-                                    temporary=temporary-keys;repo.putSet("temporary",temporary)
+                                    temporary=temporary-keys;deadlines=deadlines-keys;saveTemporary()
                                     saveTags(tags.mapValues{(_,v)->v-keys})
                                     saveSmart(smart.mapValues{(_,v)->v-keys}.filterValues{it.isNotEmpty()})
                                     smartOverrides=smartOverrides-keys;repo.writeMap("smartOverrides",smartOverrides)
@@ -323,9 +335,20 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(notice) { if(notice.isNotBlank()) { delay(2000);notice="" } }
         LaunchedEffect(resultMessage) { if(resultMessage.isNotBlank()) { notice=resultMessage;resultMessage="" } }
         val screenshots=remember(media){media.filter{it.screenshot}}
-        val folderGroups=remember(media){media.groupBy{it.folder}.entries.toList().chunked(2)}
-        val stillImages=remember(media){media.filter{!it.video}}
+        val albumTiles=remember(media,favorites,albums){
+            val favoriteMedia=media.filter{!it.screenshot&&it.key in favorites}
+            val folders=media.groupBy{it.folder}.entries.sortedWith(compareBy<Map.Entry<String,List<MediaItem>>>{if(it.key.equals("Camera",true))0 else 1}.thenByDescending{it.value.firstOrNull()?.date?:0L}.thenBy{it.key.lowercase()})
+            listOf(CollectionTile("favorites","Favorites",favoriteMedia.size,favoriteMedia.firstOrNull(),"Album Favorites"))+
+                folders.map{(name,items)->CollectionTile("folder:"+name,name,items.size,items.firstOrNull(),if(items.all{it.screenshot})"SnapKit" else "Folder:"+name)}+
+                albums.map{(name,ids)->val items=media.filter{it.key in ids};CollectionTile("custom:"+name,name,items.size,items.firstOrNull(),"Album:"+name)}
+        }
+        val smartTiles=remember(screenshots,smart){
+            val byKey=screenshots.associateBy{it.key}
+            smart.toSortedMap().mapNotNull{(name,ids)->val items=ids.mapNotNull{byKey[it]}.sortedByDescending{it.date};if(items.isEmpty())null else CollectionTile("smart:"+name,name,items.size,items.firstOrNull(),"Smart:"+name)}
+        }
+        val unsortedCount=remember(screenshots,smart){val classified=smart.values.flatten().toHashSet();screenshots.count{it.key !in classified}}
         val route=screen.ifBlank{tab}
+        LaunchedEffect(route,viewer.isNotEmpty()){if(route=="Temporary"||viewer.isNotEmpty())while(true){clock=System.currentTimeMillis();delay(1000)}}
         LaunchedEffect(route){
             if(route=="Private Vault"){vaultScreenActive=true;secureWindow()}
             else if(vaultScreenActive){vaultUnlocked=false;delay(150);vaultScreenActive=false;secureWindow()}
@@ -425,7 +448,7 @@ class MainActivity : FragmentActivity() {
                         if(route.startsWith("Tag:")) IconButton({confirm="tag"}){Icon(Icons.Default.Delete,"Delete tag")}
                         if(route!="Search"&&route!="Private Vault")IconButton({open("Search",screen)}){Icon(Icons.Default.Search,"Search")}
                         if(route!="Trash"&&route!="Private Vault")IconButton({open("Trash",screen)}){Icon(Icons.Default.DeleteOutline,"Trash")}
-                        if(route=="Trash")IconButton({cards=!cards;repo.prefs.edit().putBoolean("cards",cards).apply()}){Icon(if(cards)Icons.Default.GridView else Icons.Default.ViewAgenda,"Toggle layout")}
+                        if(route=="Trash")LayoutPicker(trashLayout){trashLayout=it;repo.prefs.edit().putString("trashLayout",it.name).apply()}
                     })
             },bottomBar={
                 AnimatedVisibility(visible=screen.isBlank(),enter=fadeIn(tween(220))+slideInVertically(tween(280,easing=GalleryMotion.Ease)){it/2},exit=fadeOut(tween(140))+slideOutVertically(tween(220)){it/2}){
@@ -461,10 +484,10 @@ class MainActivity : FragmentActivity() {
                                     ListItem(headlineContent={Text("Home Screen")},supportingContent={Text(home)},leadingContent={Icon(Icons.Default.Home,null)},modifier=Modifier.galleryClickable{open("Home Screen")})
                                     ListItem(headlineContent={Text("Media permission")},modifier=Modifier.galleryClickable{askMedia()})
                                     ListItem(headlineContent={Text("Private Vault")},supportingContent={Text("Encrypted image copies · separate authentication")},modifier=Modifier.galleryClickable{openVault{open("Private Vault")}})
-                                    Text("Gallery 1.0.2 · Testing build",Modifier.padding(16.dp))
+                                    Text("Gallery 1.0.3 · Testing build",Modifier.padding(16.dp))
                                 }
                                 "Private Vault" -> key(vaultEpoch) {
-                                    if(vaultUnlocked) VaultScreen(vault,stillImages,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
+                                    if(vaultUnlocked) VaultScreen(vault,media,onNotice={notice=it},onExport={generation++},onImport={items,move->transferVault(items,move,true)},refresh=vaultRefresh,transferBusy=vaultTransferBusy,onReauthenticate={openVault{vaultEpoch++}})
                                     else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Lock,null,Modifier.size(48.dp));Text("Private Vault Locked");OutlinedButton({openVault{}}){Text("Unlock")}}
                                 }
                                 "Home Screen" -> tabs.forEach{t->ListItem(headlineContent={Text(t)},trailingContent={RadioButton(home==t,{home=t;repo.prefs.edit().putString("home",t).apply()})},modifier=Modifier.galleryClickable{home=t;repo.prefs.edit().putString("home",t).apply()})}
@@ -475,17 +498,9 @@ class MainActivity : FragmentActivity() {
                                 "Albums" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Media",media.size){open("All Media")}
                                     Shortcuts(listOf("Create Album","Favorites","Private Vault","Trash"),listOf(Icons.Default.CreateNewFolder,Icons.Default.Favorite,Icons.Default.Lock,Icons.Default.Delete)){i->when(i){0->{create="Album";input=""};1->open("Album Favorites");2->openVault{open("Private Vault")};3->open("Trash")}}
-                                    Text("Albums",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(vertical=12.dp))
-                                    folderGroups.forEach{pair->
-                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            pair.forEach{(name,list)->key(name){val interaction=remember{MutableInteractionSource()};Card(onClick={if(list.all{it.screenshot}){navDirection=1;tab="SnapKit";screen=""}else open("Folder:"+name)},modifier=Modifier.weight(1f).padding(vertical=4.dp).galleryPress(interaction),interactionSource=interaction){
-                                                AsyncImage(list.first().uri,name,Modifier.fillMaxWidth().height(100.dp),contentScale=ContentScale.Crop)
-                                                Text(name+" · "+list.size,Modifier.padding(10.dp))
-                                            }}}
-                                            if(pair.size==1)Spacer(Modifier.weight(1f))
-                                        }
+                                    CollectionSection("Albums",albumLayout,{albumLayout=it;repo.prefs.edit().putString("albumLayout",it.name).apply()},albumTiles){tile->
+                                        if(tile.route=="SnapKit"){navDirection=1;tab="SnapKit";screen=""}else open(tile.route)
                                     }
-                                    albums.forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(ids.size.toString()+" items")},modifier=Modifier.galleryClickable{open("Album:"+name)})}
                                 }
                                 "SnapKit" -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Banner("All Screenshots",screenshots.size){open("All Screenshots")}
@@ -502,10 +517,16 @@ class MainActivity : FragmentActivity() {
                                                 val next=linkedMapOf<String,MutableSet<String>>()
                                                 val previous=smart
                                                 val scannedText=ocr.toMutableMap()
+                                                val revisions=repo.readMap("smartRevisions").mapValues{it.value.firstOrNull().orEmpty()}.toMutableMap()
+                                                val oldCategory=previous.flatMap{(name,keys)->keys.map{it to name}}.toMap()
                                                 var lastProgress=0L
                                                 for(item in pending){
                                                     val now=SystemClock.elapsedRealtime()
                                                     if(now-lastProgress>=100||processed==0){scanStatus="Analyzing "+(processed+1)+" / "+pending.size;lastProgress=now}
+                                                    val revision=item.modified.toString()+":"+item.bytes
+                                                    val manual=smartOverrides[item.key]?.firstOrNull()
+                                                    val cached=oldCategory[item.key]?.takeIf{item.modified>0&&item.bytes>0&&revisions[item.key]==revision}
+                                                    if(manual!=null||cached!=null){next.getOrPut(manual?:cached!!){linkedSetOf()}.add(item.key);matched++;processed++;if(processed%32==0)yield();continue}
                                                     try{
                                                         val bitmap=withContext(Dispatchers.IO){
                                                             ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,item.uri)){decoder,info,_->
@@ -520,7 +541,7 @@ class MainActivity : FragmentActivity() {
                                                         val labels=try{labeler.process(image).await().map{VisualLabel(it.text,it.confidence)}.also{succeeded=true}}catch(e:CancellationException){throw e}catch(e:Exception){emptyList()}
                                                         if(extracted!=null)scannedText[item.key]=extracted
                                                         val category=smartOverrides[item.key]?.firstOrNull() ?: withContext(Dispatchers.Default){GalleryRules.classify(extracted.orEmpty(),labels)}
-                                                        if(category!=null){next.getOrPut(category){linkedSetOf()}.add(item.key);matched++}
+                                                        if(category!=null){next.getOrPut(category){linkedSetOf()}.add(item.key);if(succeeded)revisions[item.key]=revision;matched++}
                                                         else if(!succeeded){failed++;previous.filterValues{item.key in it}.keys.forEach{next.getOrPut(it){linkedSetOf()}.add(item.key)}}
                                                     }catch(e:CancellationException){throw e}catch(e:Exception){failed++;previous.filterValues{item.key in it}.keys.forEach{next.getOrPut(it){linkedSetOf()}.add(item.key)}}
                                                     processed++
@@ -529,6 +550,7 @@ class MainActivity : FragmentActivity() {
                                                 val pendingKeys=pending.mapTo(hashSetOf()){it.key}
                                                 ocr=scannedText.filterKeys{it in pendingKeys}
                                                 repo.writeMap("ocr",ocr.mapValues{setOf(it.value)})
+                                                repo.writeMap("smartRevisions",revisions.filterKeys{it in pendingKeys}.mapValues{setOf(it.value)})
                                                 val unsorted=pending.count{s->smart.values.none{s.key in it}}
                                                 notice="Scan complete. "+matched+" organized · "+unsorted+" unsorted"+if(failed>0)" · "+failed+" unreadable" else ""
                                             }catch(e:CancellationException){throw e}catch(e:Exception){notice="Scan failed: "+(e.localizedMessage?:"Unable to read images")}
@@ -538,9 +560,8 @@ class MainActivity : FragmentActivity() {
                                         if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Default.AutoAwesome,null)
                                         Spacer(Modifier.width(8.dp));Text(if(busy)scanStatus.ifBlank{"Organizing…"} else "Smart Organization")
                                     }
-                                    Text("Smart Collections",style=MaterialTheme.typography.titleLarge)
-                                    smart.toSortedMap().forEach{(name,ids)->ListItem(headlineContent={Text(name)},supportingContent={Text(screenshots.count{it.key in ids}.toString()+" screenshots")},leadingContent={Icon(Icons.Default.Folder,null)},modifier=Modifier.galleryClickable{open("Smart:"+name,"")})}
-                                    ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(screenshots.count{s->smart.values.none{s.key in it}}.toString()+" screenshots")},modifier=Modifier.galleryClickable{open("Unsorted")})
+                                    CollectionSection("Smart Collections",smartLayout,{smartLayout=it;repo.prefs.edit().putString("smartLayout",it.name).apply()},smartTiles){open(it.route)}
+                                    if(unsortedCount>0)ListItem(headlineContent={Text("Unsorted")},supportingContent={Text(unsortedCount.toString()+" screenshots")},leadingContent={Icon(Icons.Default.FolderOpen,null)},modifier=Modifier.galleryClickable{open("Unsorted")})
                                 }
                                 "Screenshot Tags" -> Column(Modifier.verticalScroll(rememberScrollState())){
                                     if(tags.isEmpty())Text("Tap + to create your first tag",Modifier.padding(16.dp))
@@ -567,7 +588,7 @@ class MainActivity : FragmentActivity() {
                                         if(page=="Trash")TextButton({confirm="deleteSelected"}){Text("Delete")}
                                         TextButton({selecting=false;selected=emptySet()}){Text("Cancel")}
                                     }}
-                                    MediaGrid(visible,page=="Trash"&&cards,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=selected+item.key},favorites=favorites,trash=page=="Trash")
+                                    MediaGrid(visible,false,selected,Modifier.weight(1f),onClick={item->if(selecting)selected=if(item.key in selected)selected-item.key else selected+item.key else if(page=="Trash"){selecting=true;selected=setOf(item.key)}else display(item,visible)},onLong={item->selecting=true;selected=selected+item.key},favorites=favorites,trash=page=="Trash",layout=if(page=="Trash")trashLayout else GalleryLayout.Grid,dateSections=page!="Trash",deadlines=if(page=="Temporary")deadlines else emptyMap(),now=clock)
                                 }
                             }
                         }
@@ -614,21 +635,46 @@ class MainActivity : FragmentActivity() {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){names.forEachIndexed{i,name->val interaction=remember{MutableInteractionSource()};Card(onClick={click(i)},modifier=Modifier.weight(1f).galleryPress(interaction),interactionSource=interaction){Column(Modifier.fillMaxWidth().padding(vertical=12.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icons[i],null,Modifier.size(23.dp));Spacer(Modifier.height(6.dp));Text(name,style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}}}
 }
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false){
+@Composable private fun MediaGrid(media:List<MediaItem>,cards:Boolean,selected:Set<String>,modifier:Modifier=Modifier,onClick:(MediaItem)->Unit,onLong:(MediaItem)->Unit,favorites:Set<String>,trash:Boolean=false,layout:GalleryLayout=if(cards)GalleryLayout.Cards else GalleryLayout.Grid,dateSections:Boolean=false,deadlines:Map<String,Long> = emptyMap(),now:Long=System.currentTimeMillis()){
     val gridState=rememberLazyGridState()
+    val sections=remember(media,dateSections){if(dateSections)media.groupBy{dayOf(it)}.entries.sortedWith(compareByDescending<Map.Entry<LocalDate?,List<MediaItem>>>{it.key!=null}.thenByDescending{it.key}).map{it.key to it.value} else listOf(null to media)}
     if(media.isEmpty()){Box(modifier.fillMaxWidth().heightIn(min=100.dp),contentAlignment=Alignment.Center){Text("No media")};return}
-    LazyVerticalGrid(columns=GridCells.Fixed(if(cards)2 else 3),state=gridState,modifier=modifier,verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=10.dp)){
-        items(media,key={it.key}){item->
-            val interaction=remember{MutableInteractionSource()}
-            val placement=if(trash)Modifier.animateItem(fadeInSpec=tween(180),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(140))else Modifier
-            Card(placement.galleryPress(interaction,pressedScale=.975f).combinedClickable(interactionSource=interaction,indication=LocalIndication.current,onClick={onClick(item)},onLongClick={onLong(item)})){
-                Box{
-                    AsyncImage(item.uri,item.name,Modifier.fillMaxWidth().aspectRatio(1f),contentScale=ContentScale.Crop)
-                    if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
-                    AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.TopEnd).padding(6.dp))
-                    AnimatedMediaBadge(item.key in selected,Icons.Default.CheckCircle,MaterialTheme.colorScheme.primary,Modifier.align(Alignment.TopStart).padding(6.dp))
+    LazyVerticalGrid(columns=GridCells.Fixed(layout.columns),state=gridState,modifier=modifier,verticalArrangement=Arrangement.spacedBy(5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),contentPadding=PaddingValues(vertical=10.dp)){
+        sections.forEach{(day,group)->
+            if(dateSections)item(key="date:"+day,span={GridItemSpan(maxLineSpan)}){Text(dateTitle(day),Modifier.padding(top=10.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)}
+            items(group,key={it.key}){item->
+                val interaction=remember{MutableInteractionSource()}
+                val placement=if(trash)Modifier.animateItem(fadeInSpec=tween(180),placementSpec=spring(stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(140))else Modifier
+                val selectedNow=item.key in selected
+                Card(placement.galleryPress(interaction,pressedScale=.975f).combinedClickable(interactionSource=interaction,indication=LocalIndication.current,onClick={onClick(item)},onLongClick={onLong(item)})){
+                    val metadata:@Composable ()->Unit={
+                        Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                        if(trash&&item.expiry>0)Text(durationLabel(item.expiry*1000-System.currentTimeMillis()),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        deadlines[item.key]?.let{until->Text(durationLabel(until-now),style=MaterialTheme.typography.labelSmall,color=if(until<=now)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)}
+                    }
+                    val thumbnail:@Composable (Modifier)->Unit={m->
+                        Box(m){
+                            MediaThumbnail(item,Modifier.fillMaxSize())
+                            if(item.video)Icon(Icons.Default.PlayCircle,null,Modifier.align(Alignment.Center),tint=Color.White)
+                            AnimatedMediaBadge(item.key in favorites,Icons.Default.Favorite,Color.White,Modifier.align(Alignment.TopEnd).padding(6.dp))
+                            if(selectedNow){
+                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.27f)),contentAlignment=Alignment.Center){
+                                    Surface(color=MaterialTheme.colorScheme.primary,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.size(if(trash)46.dp else 36.dp)){
+                                        Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Check,"Selected",tint=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.size(28.dp))}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if(layout==GalleryLayout.List){
+                        Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            thumbnail(Modifier.size(76.dp));Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){metadata()}
+                        }
+                    }else{
+                        thumbnail(Modifier.fillMaxWidth().aspectRatio(if(layout==GalleryLayout.Cards)1.15f else 1f))
+                        if(trash||layout==GalleryLayout.Cards||item.key in deadlines)Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){metadata()}
+                    }
                 }
-                if(cards||trash){Text(item.name,Modifier.padding(6.dp),maxLines=1,style=MaterialTheme.typography.labelSmall);if(trash&&item.expiry>0)Text(((item.expiry-System.currentTimeMillis()/1000)/86400).coerceAtLeast(0).toString()+" days left",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelSmall)}
             }
         }
     }
